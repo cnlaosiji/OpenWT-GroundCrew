@@ -1,0 +1,86 @@
+name: 模组、AI 与游戏内异常
+description: 普通模组、AI 火控、地图、战斗、机库以及不确定来源的游戏问题。
+title: '[模组与游戏] '
+labels:
+- bug
+body:
+- type: markdown
+  attributes:
+    value: '先[搜索已有报告](https://github.com/cnlaosiji/OpenWT-GroundCrew/issues?q=is%3Aissue)，相同问题可补充到原帖。每次只报一个问题，标题写清操作和现象。选错分类也没关系。
+
+
+      **内容将公开。** 请遮挡账号、邮箱、密钥、IP 和本机路径。请勿上传存档、完整日志、配置文件或登录信息。'
+- type: dropdown
+  id: area
+  attributes:
+    label: 问题出现在哪里？
+    options:
+    - 模组管理、安装或启停
+    - AI 行为或火控
+    - 机库、编组或设置
+    - 地图、匹配或战斗
+    - 其他或不清楚
+  validations:
+    required: true
+- type: input
+  id: environment
+  attributes:
+    label: 版本信息
+    placeholder: 地勤站 0.5.0 / OpenWT 1.0.2 / 客户端 2.63.0.32。记不清可填“不清楚”。
+  validations:
+    required: true
+- type: input
+  id: package
+  attributes:
+    label: 相关模组、版本和启用状态（可选）
+    placeholder: 例如 wop.fc 1.3.1，已启用，合成就绪。也可以填“没装模组”。
+  validations:
+    required: false
+- type: input
+  id: scenario
+  attributes:
+    label: 游戏场景（可选）
+    placeholder: 陆战历史 / 地图 / 载具 / AI 难度 / 大致距离或时间。无需提供账号。
+  validations:
+    required: false
+- type: input
+  id: comparison
+  attributes:
+    label: 是否做过对照？（可选）
+    placeholder: 如已试过停用或换地图，请说明结果。不要求你重装、回退或清空存档。
+  validations:
+    required: false
+- type: textarea
+  id: steps
+  attributes:
+    label: 怎样能遇到这个问题？
+    placeholder: '1. 打开…
+
+      2. 选择…
+
+      3. 点击…
+
+      偶发或只遇到一次也可以写出事前最后一步。'
+  validations:
+    required: true
+- type: textarea
+  id: actual
+  attributes:
+    label: 实际发生了什么？
+    placeholder: 请写下看到的现象或报错原文，以及每次、偶尔还是仅发生一次。
+  validations:
+    required: true
+- type: input
+  id: expected
+  attributes:
+    label: 你原本希望发生什么？
+    placeholder: 例如点击启用后，重新打开仍然显示已启用。
+  validations:
+    required: false
+- type: textarea
+  id: evidence
+  attributes:
+    label: 补充材料（可选）
+    placeholder: 可拖入打码后的截图，或粘贴与问题有关的几行脱敏日志。不要粘贴整个诊断包。
+  validations:
+    required: false

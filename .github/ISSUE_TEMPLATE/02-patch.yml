@@ -1,0 +1,91 @@
+name: 游戏版本补丁与本体升级
+description: 小版本补丁安装、更新、回退、兼容性异常，或网盘本体升级问题。
+title: '[版本补丁] '
+labels:
+- bug
+body:
+- type: markdown
+  attributes:
+    value: '先[搜索已有报告](https://github.com/cnlaosiji/OpenWT-GroundCrew/issues?q=is%3Aissue)，相同问题可补充到原帖。每次只报一个问题，标题写清操作和现象。选错分类也没关系。
+
+
+      **内容将公开。** 请遮挡账号、邮箱、密钥、IP 和本机路径。请勿上传存档、完整日志、配置文件或登录信息。'
+- type: dropdown
+  id: area
+  attributes:
+    label: 涉及哪种更新？
+    options:
+    - 地勤站 · 游戏版本补丁
+    - OpenWT 本体升级或差分包
+    - 分不清是哪一种
+  validations:
+    required: true
+- type: input
+  id: environment
+  attributes:
+    label: 版本信息
+    placeholder: 地勤站 0.5.0 / OpenWT 1.0.2 / 客户端 2.63.0.32。记不清可填“不清楚”。
+  validations:
+    required: true
+- type: input
+  id: package
+  attributes:
+    label: 补丁名称或 ID、更新前后版本
+    placeholder: 例如某个补丁 1.0.0 → 1.0.1。没有版本号可填包名，不要贴完整路径。
+  validations:
+    required: true
+- type: input
+  id: build
+  attributes:
+    label: 本体构建号（可选）
+    placeholder: 如能找到 buildId，请填完整值。同一客户端版本可能有不同构建。
+  validations:
+    required: false
+- type: dropdown
+  id: phase
+  attributes:
+    label: 问题出现在哪一步？
+    options:
+    - 没有检测到更新
+    - 下载或本地导入
+    - 校验、依赖或兼容性检查
+    - 安装或启用
+    - 安装后进入游戏
+    - 回退或恢复
+    - 其他或不清楚
+  validations:
+    required: true
+- type: textarea
+  id: steps
+  attributes:
+    label: 怎样能遇到这个问题？
+    placeholder: '1. 打开…
+
+      2. 选择…
+
+      3. 点击…
+
+      偶发或只遇到一次也可以写出事前最后一步。'
+  validations:
+    required: true
+- type: textarea
+  id: actual
+  attributes:
+    label: 实际发生了什么？
+    placeholder: 请写下看到的现象或报错原文，以及每次、偶尔还是仅发生一次。
+  validations:
+    required: true
+- type: input
+  id: expected
+  attributes:
+    label: 你原本希望发生什么？
+    placeholder: 例如点击启用后，重新打开仍然显示已启用。
+  validations:
+    required: false
+- type: textarea
+  id: evidence
+  attributes:
+    label: 补充材料（可选）
+    placeholder: 可拖入打码后的截图，或粘贴与问题有关的几行脱敏日志。不要粘贴整个诊断包。
+  validations:
+    required: false

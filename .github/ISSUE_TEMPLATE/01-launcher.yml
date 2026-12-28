@@ -1,0 +1,72 @@
+name: 启动器与自更新
+description: 地勤站打不开、白屏、启动游戏失败、设置异常或启动器自身更新失败。
+title: '[启动器] '
+labels:
+- bug
+body:
+- type: markdown
+  attributes:
+    value: '先[搜索已有报告](https://github.com/cnlaosiji/OpenWT-GroundCrew/issues?q=is%3Aissue)，相同问题可补充到原帖。每次只报一个问题，标题写清操作和现象。选错分类也没关系。
+
+
+      **内容将公开。** 请遮挡账号、邮箱、密钥、IP 和本机路径。请勿上传存档、完整日志、配置文件或登录信息。'
+- type: dropdown
+  id: area
+  attributes:
+    label: 在哪一步出问题？
+    options:
+    - 打开地勤站或界面显示
+    - 启动游戏或选择目录
+    - 画面或游戏设置
+    - 启动器检查、下载或安装更新
+    - 其他或无法判断
+  validations:
+    required: true
+- type: input
+  id: environment
+  attributes:
+    label: 版本信息
+    placeholder: 地勤站 0.5.0 / OpenWT 1.0.2 / 客户端 2.63.0.32。记不清可填“不清楚”。
+  validations:
+    required: true
+- type: input
+  id: platform
+  attributes:
+    label: 系统或显示环境（可选）
+    placeholder: 界面问题可填写 Windows 版本、分辨率和缩放比例。
+  validations:
+    required: false
+- type: textarea
+  id: steps
+  attributes:
+    label: 怎样能遇到这个问题？
+    placeholder: '1. 打开…
+
+      2. 选择…
+
+      3. 点击…
+
+      偶发或只遇到一次也可以写出事前最后一步。'
+  validations:
+    required: true
+- type: textarea
+  id: actual
+  attributes:
+    label: 实际发生了什么？
+    placeholder: 请写下看到的现象或报错原文，以及每次、偶尔还是仅发生一次。
+  validations:
+    required: true
+- type: input
+  id: expected
+  attributes:
+    label: 你原本希望发生什么？
+    placeholder: 例如点击启用后，重新打开仍然显示已启用。
+  validations:
+    required: false
+- type: textarea
+  id: evidence
+  attributes:
+    label: 补充材料（可选）
+    placeholder: 可拖入打码后的截图，或粘贴与问题有关的几行脱敏日志。不要粘贴整个诊断包。
+  validations:
+    required: false

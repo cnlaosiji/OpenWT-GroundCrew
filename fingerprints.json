@@ -1,0 +1,53 @@
+{
+  "markers": {
+    "backend/air_bots.py": [
+      "b4c8bb3897d5a5ce90ba7396cf0297f3b126025eec156dbb1922bd28021fedfe",
+      "254f5dafb559b9ee9b0add15bb38c4cf55eec0f523f14e44cab542d939fa25bb"
+    ],
+    "backend/battle_awards.py": [
+      "fd100e9cff1c2b40d7d44d3c17b309506e678e628b48dda763bca05dd4e4a0b1",
+      "b79757160ebbb18c80a07ea17c8cc7ce9478a5f532ede9ab6657765a108146d0"
+    ],
+    "backend/inventory_recycling.py": [
+      "4319f87c19943db332c7269d3bddeefe9a5d0b1e27b479fb7690cb9da89f9b32",
+      "1632b0f6b745614003e28d2653d1d5ec9aa7921453b5f3f32f0d6f95d19775ab"
+    ],
+    "backend/mod_loader.py": [
+      "6b7112b5d1837de0a9bc01faf985a2de33290dff2d9647d09617c8e249334c5d",
+      "b9671586fea9271a6610e2b630ca4ba23dee7040a1a737ca230f73d53805fe32"
+    ],
+    "backend/rewards.py": [
+      "67b4eb6905e6e276daa9d1e507d75d95f3bd61735ba902047a800a6550aa7cb5",
+      "fa9955298686d9abe49e797dedc51ea0548d5ec2cb04e05dfd9fc9876db57ab2",
+      "9da79899b4db726907904a427f2ad5b2bfc8fea0008012bd392ebd69ea1a0705"
+    ],
+    "backend/spawn_layouts.py": [
+      "b43c5270d2733a9fcc5a4415923f8598304dcd0dd57f8fc3ce97d3caf12092b6",
+      "fb3216f4341f06a35691e5b775214f34d0dcb29ddd421498ba8273930a1f30de"
+    ],
+    "backend/spawn_points.py": [
+      "cba28af6b10a30eba1e812cd84d0340aa0008fbe84cbc41fd8bfa998f686defa",
+      "f7726bd39a44f75132b9ad106592ff44aeb779f718faa36c1211d8bcaa7b29ce"
+    ],
+    "backend/task_actor_roster.py": [
+      "d15c85e92f498482b2c8c2132a8995886401a5ccd5d4e0dc32761941a83817d9",
+      "6b8840b62688a7c4791dd8768f33d0d287704fe752b16c5aa7dd5f6cecb317c4"
+    ]
+  },
+  "plus": {
+    "backend/modes.py": "5220cdffddb6c8896530a60c2123c08196bf019df25da1ddc45ac1ea4d4f6e82",
+    "backend/bots.py": "9a009980445c4365aed90d4c0eb031c32e0faf873f98e934e81dbe684025795a",
+    "backend/service.py": "b4125c2e843e98527f3c8129899b53f6b3baef5661fc9f80479c9260dde5ca81",
+    "client/game.vromfs.bin": "615c2f6511f8273a01b5b396e8ef38cb736ef18d087dc92b7ac2f55e1d2ef529",
+    "client/gui.vromfs.bin": "f3355b4fe9848ab2367db5bc3110764961e8be88bc7898d75c14173f8160a331",
+    "data/client-build.json": "b656eaf540701b7603931823e7652443ee7a56d52dca47779d45ca810c55dff0"
+  },
+  "local": {
+    "backend/modes.py": "33207578e0918479dec9132e9976b4e219f45828bef5bf67d42f0d416818caf9",
+    "backend/bots.py": "61dfc56887e64d3a27438b6bdf8bdfa2a88c655de2ad0b4b97c6638572cfc71f",
+    "backend/service.py": "e74f1f9a0eee588f50ee923c5b70b904f56ea807f054c9637cfc6eb3002ce0ba",
+    "client/game.vromfs.bin": "ec541bc782735c56b671af07bbdf4c48b6601ff7f8f5a0e90e5dcc2f8843b33f",
+    "client/gui.vromfs.bin": "51e6200e326d09e5b5fd4c2587b6f39c8b89fedda84ca926b30e62e780071082",
+    "data/client-build.json": "c0ca2d74b60e7c9b0ee08347c51f1c5f9919e6133227095b2d2ef3303fd2538a"
+  }
+}

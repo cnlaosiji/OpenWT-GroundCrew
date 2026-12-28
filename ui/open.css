@@ -1,0 +1,468 @@
+.ow .note {
+  cursor: pointer;
+}
+.ow .note img {
+  object-fit: cover;
+}
+.ow .path {
+  max-width: 65%;
+}
+.ow .path bdi {
+  direction: rtl;
+  text-align: end;
+}
+.ow nav button {
+  gap: 0.76em;
+  font-size: 1.1rem;
+  padding-left: 1.4em;
+  white-space: nowrap;
+}
+.ow nav button sup {
+  margin-left: auto;
+  margin-right: 0.9em;
+  background: #b63337;
+  color: white;
+  border-radius: 10px;
+  font-weight: 600;
+  padding: 0 0.5em;
+}
+.ow .quick {
+  gap: 0.65em;
+  padding: 0.8em 1.15em;
+}
+.ow .quick .row {
+  gap: 0.6em;
+}
+.ow .quick > .row select {
+  max-width: 70%;
+  width: 64%;
+}
+.ow select,
+.ow input:not([type='checkbox']) {
+  background: #101923;
+  color: #e0e8f3;
+  border: 1px solid #435467;
+  padding: 0.44em 0.62em;
+  border-radius: 4px;
+  font: inherit;
+  min-width: 0;
+}
+.ow select {
+  cursor: pointer;
+}
+.ow .quick select,
+.ow .quick .between {
+  font-size: 0.92em;
+}
+.quality {
+  display: flex;
+  border: 1px solid #485464;
+  border-radius: 4px;
+  overflow: hidden;
+  font-size: 0.94em;
+  background: #202c39;
+}
+.quality button {
+  padding: 0.55em 0.8em;
+  flex: 1;
+  white-space: nowrap;
+  border-radius: 0;
+}
+.quality button + button {
+  border-left: 1px solid var(--edge);
+}
+.quality button:hover {
+  background: #384353;
+}
+.quality .chosen,
+.candidates .chosen {
+  background: linear-gradient(#a73434, #6f2125);
+  color: white;
+}
+.ow .quick .switch {
+  font-size: 0.92em;
+}
+.ow .startzone {
+  padding: 0.84em;
+}
+.oprefs {
+  display: grid;
+  grid-auto-rows: max-content;
+  scrollbar-width: thin;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: var(--pad);
+  gap: var(--pad);
+  flex: 1;
+  overflow: auto;
+  align-content: start;
+}
+.ogroup {
+  background: #101923ad;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.oprefs .ogroup {
+  min-height: max-content;
+  display: flex;
+  flex-direction: column;
+}
+.ogroup > .row {
+  padding: 0.8em 1.12em;
+  border-bottom: 1px solid var(--line);
+  min-height: clamp(55px, 8vh, 100px);
+}
+.ogroup > .row:last-child {
+  border-bottom: none;
+}
+.ogroup .row > span:first-child {
+  color: #d1dae4;
+}
+.ogroup select {
+  max-width: 58%;
+  width: 56%;
+  font-size: 0.96em;
+}
+.ogroup .muted,
+.owpad .muted,
+.otip p,
+.ofoot {
+  color: #aebfcf;
+  line-height: 1.8;
+  font-size: 0.92em;
+}
+.muted {
+  padding: 1em 1.2em;
+}
+.owpad {
+  flex: 1;
+  overflow: auto;
+  padding: var(--pad);
+  scrollbar-width: thin;
+}
+.ow .ofoot {
+  display: flex;
+  align-items: center;
+  padding: 0.8em var(--pad);
+  gap: 0.55em;
+  border-top: 1px solid var(--line);
+  background: #101923cf;
+  justify-content: flex-start;
+}
+.ofoot > span {
+  overflow: auto;
+  max-height: 5.2em;
+  overflow-wrap: anywhere;
+}
+.ow .ofoot > svg {
+  color: var(--green);
+}
+.ofoot .tiplink {
+  margin-left: auto;
+  white-space: nowrap;
+  flex: none;
+}
+.ow .apply {
+  margin: 0.15em 1.1em 1em;
+}
+.ow .hero {
+  background-position: 35% 47%;
+}
+.ow .hero h1 {
+  font-size: clamp(34px, 3.4vw, 62px);
+}
+.ow .hero h1 b {
+  font-size: 0.72em;
+}
+.ow .hero p {
+  max-width: 70%;
+}
+.otip {
+  margin: 1.35em 0;
+  padding: 0.9em 1.2em;
+  background: #25313e;
+  border-left: 3px solid #b53e39;
+  border-radius: 3px;
+}
+.otip p {
+  margin-top: 0.5em;
+}
+.ow .tabs {
+  gap: 1.4em;
+}
+.ow .compact {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+.ow .compact button:nth-child(3) {
+  margin-left: auto;
+}
+.dropZone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65em;
+  padding: 2.3em 0.7em;
+  border: 1px dashed #53677d;
+  border-radius: 7px;
+  background: #1d293699;
+}
+.dropZone > svg {
+  font-size: 2.3em;
+  color: #a8b7c7;
+}
+.dropZone b {
+  font-size: 1.15em;
+}
+.filterBar {
+  display: flex;
+  gap: 0.7em;
+  padding: 0.85em var(--pad);
+  border-bottom: 1px solid var(--line);
+}
+.filterBar input {
+  flex: 1;
+}
+.filterBar select {
+  min-width: 7em;
+}
+.ow .filterBar select {
+  font-size: 0.95em;
+}
+#localRows {
+  flex: 1;
+  overflow: auto;
+  padding: 0.9em var(--pad);
+  min-height: 150px;
+  scrollbar-width: thin;
+}
+.omod {
+  background: #1a2633;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  margin-bottom: 0.85em;
+}
+.oline {
+  display: flex;
+  align-items: center;
+  gap: 0.9em;
+  border-bottom: 1px solid var(--line);
+  padding: 1em;
+}
+.oline > div:first-child,
+.modname {
+  margin-right: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.modname {
+  text-align: left;
+  justify-content: flex-start;
+  gap: 1em;
+}
+.modname img {
+  width: 6em;
+  height: 3.2em;
+  object-fit: contain;
+}
+.modname > svg {
+  font-size: 1.45em;
+  color: #a4b2c3;
+}
+.oline small {
+  display: block;
+  overflow-wrap: anywhere;
+  margin-top: 0.22em;
+}
+.oline .tag,
+.oline .actions,
+.oline .switch {
+  flex-shrink: 0;
+}
+.oline b {
+  font-size: 1.05em;
+}
+.extra {
+  padding: 1em 1.1em;
+  background: #121c26;
+  display: grid;
+  gap: 0.55em;
+  overflow-wrap: anywhere;
+}
+.extra .actions {
+  flex-wrap: wrap;
+}
+.candidates {
+  padding: 1em;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8em;
+}
+.owpad section {
+  margin-bottom: 1em;
+}
+.report {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+dialog:has(.report) {
+  width: min(675px, 88vw);
+  max-width: 88vw;
+}
+dialog .report {
+  overflow: auto;
+  max-height: 47vh;
+}
+dialog:has(.report) .actions {
+  flex-wrap: wrap;
+  max-height: 28vh;
+  overflow: auto;
+}
+dialog:has(.report) .actions button {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+@media (max-width: 1240px) {
+  .oprefs {
+    padding: 1em;
+    gap: 1em;
+  }
+  .ogroup > .row {
+    padding: 0.72em;
+  }
+  .ogroup > .row > span:first-child {
+    white-space: normal;
+  }
+  .ow .quality button {
+    padding: 0.48em 0.6em;
+  }
+  .ow .compact {
+    gap: 0.48em;
+    padding: 0.65em;
+  }
+  .ow .compact .btn {
+    font-size: 13px;
+  }
+  .ow nav button {
+    padding-left: 1em;
+  }
+}
+@media (max-width: 1080px) {
+  .oprefs {
+    grid-template-columns: 1fr;
+  }
+  .ow .hero p {
+    font-size: 0.88em;
+  }
+  .ow .quick {
+    padding: 0.68em;
+  }
+  .ow .compact button:nth-child(3) {
+    margin-left: 0;
+  }
+  .ogroup > .row {
+    min-height: 48px;
+  }
+  .ow .ofoot {
+    font-size: 0.86rem;
+  }
+  .ow .tabs {
+    gap: 0.95em;
+  }
+}
+@media (max-width: 1000px) {
+  .ow nav button {
+    font-size: 13px;
+    height: 66px;
+    gap: 0.4em;
+    padding: 0;
+  }
+  .ow nav button sup {
+    display: none;
+  }
+  .ow #toolbar {
+    padding: 0 0.7em;
+  }
+  .ow .appname h2 {
+    font-size: 1.15rem;
+  }
+  .ow .appname svg {
+    display: none;
+  }
+  .ow .quick > .row select {
+    width: 65%;
+  }
+}
+@media (max-height: 760px) {
+  .ow .quick {
+    gap: 0.42em;
+    padding: 0.4em 0.8em;
+  }
+  .ow .apply {
+    margin: 0.25em 0.7em 0.65em;
+    min-height: 36px;
+  }
+  .ow .quick select {
+    padding: 0.25em 0.6em;
+  }
+  .ow .quality button {
+    padding: 0.34em 0.6em;
+  }
+  .ow .startzone {
+    padding: 0.72em;
+  }
+  .ow .oprefs .ogroup > .row {
+    min-height: 50px;
+  }
+  .ow .ofoot {
+    padding: 0.6em 1em;
+  }
+}
+.categories {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45em;
+  padding: 0.66em var(--pad);
+  background: #10172180;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.93rem;
+}
+.categories button {
+  gap: 0.5em;
+  padding: 0.27em 0.72em;
+  color: #c3ceda;
+  background: #25303c;
+  border: 1px solid #3b4754;
+  font-weight: 530;
+  white-space: nowrap;
+}
+.categories span {
+  font-size: 0.86em;
+  color: #b4bfcd;
+  font-variant-numeric: tabular-nums;
+}
+.categories button.current {
+  color: white;
+  border-color: #ba4645;
+  background: linear-gradient(#873234, #642629);
+}
+.categories button.current span {
+  color: #ffd3cd;
+}
+.categories button:hover {
+  border-color: #818e9d;
+}
+.ow .filterBar {
+  padding: 0.65em var(--pad);
+}
+@media (max-width: 1080px) {
+  .categories {
+    gap: 0.38em;
+    font-size: 13px;
+  }
+  .categories button {
+    padding: 0.27em 0.55em;
+  }
+}
