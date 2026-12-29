@@ -1551,3 +1551,40 @@ footer .last {
 .scrollmods {
   min-height: 0;
 }
+
+/* Shared by OpenWT, WOP and first-run launcher settings. */
+dialog:has(.gc-disclaimer) {
+  width: min(675px, 88vw);
+  max-width: 88vw;
+}
+dialog:has(.gc-disclaimer) .report {
+  max-height: 10vh;
+  margin-top: .25em;
+  font-size: .96em;
+  color: #b3c8dd;
+}
+dialog:has(.gc-disclaimer) .inside { line-height: 1.55; }
+dialog .gc-disclaimer {
+  padding: 1em 1.1em;
+  border: 1px solid #544b3c;
+  border-left: 3px solid #cf9953;
+  border-radius: 5px;
+  background: linear-gradient(110deg, #2c2926, #1b2129 85%);
+  color: #d6dfe9;
+  line-height: 1.6;
+}
+dialog .gc-disclaimer:not(:first-child) { margin-top: 1.05em; }
+.gc-disclaimer h3 {
+  display: flex;
+  align-items: center;
+  gap: .45em;
+  font-size: 1.1em;
+  margin-bottom: .44em;
+  color: #ffd393;
+}
+.gc-disclaimer strong { color: #fff0d4; }
+dialog .inside .gc-disclaimer p + p { margin-top: .36em; }
+@media (max-height: 760px) {
+  dialog:has(.gc-disclaimer) .inside { padding: 1em 1.25em; }
+  dialog .gc-disclaimer { padding: .78em 1em; }
+}

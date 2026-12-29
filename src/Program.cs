@@ -152,7 +152,12 @@ sealed partial class Shell : Window
         if (open != null) message = OpenWt.Diagnostic(message);
         Send(new { type = "error", message });
     }
-    void Display(string? message = null) => Send(new { type = "state", crew = CrewView(), open = open?.Snapshot(), state, mods, updates, hints, prefs.Source, prefs.CheckMods, message, waitingStart });
+    void Display(string? message = null)
+    {
+        externalClient = launch == null && open != null && state?.Running == true && OpenLaunch.ClientActive(open.Root);
+        Send(new { type = "state", crew = CrewView(), open = open?.Snapshot(), state, mods, updates, hints,
+            prefs.Source, prefs.CheckMods, message, waitingStart = waitingStart || launch is {Active:false}, launch, externalClient });
+    }
     async Task Scan()
     {
         if (game == null) { state = null; mods = []; return; }
@@ -307,7 +312,13 @@ sealed partial class Shell : Window
         {
             if (open != null || c.Action is "import" or "download" or "importMod" or "undo" or "toggle")
             {
-                try { if (!c.Action.StartsWith("hq", StringComparison.Ordinal)&& !c.Action.StartsWith("quick-",StringComparison.Ordinal)) await Scan(); Display(); } catch { }
+                try { if (!c.Action.StartsWith("hq", StringComparison.Ordinal)&& !c.Action.StartsWith("quick-",StringComparison.Ordinal)) await Scan(); Display(); }
+                catch when (open != null && c.Action == "start")
+                {
+                    // Even if the exit rescan fails, replace the in-flight controls.
+                    try { state = open.Info(); Display(); } catch { }
+                }
+                catch { }
             }
             Failure(e);
         }
@@ -324,7 +335,7 @@ sealed partial class Shell : Window
             if (waitingStart && !running && ++misses < 3) continue;
             if (!waitingStart && state.Running == running)
             {
-                if (open != null && state.Recovery != open.Blocked) { state = open.Info(); Display(); }
+                if (open != null && (state.Recovery != open.Blocked || running && externalClient != OpenLaunch.ClientActive(open.Root))) { state = open.Info(); Display(); }
                 continue;
             }
             misses = 0;

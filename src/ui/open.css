@@ -466,3 +466,37 @@ dialog:has(.report) .actions button {
     padding: 0.27em 0.55em;
   }
 }
+
+/* The same action area holds the real session stage, even on small windows. */
+.ow .launch.session-state:disabled {
+  opacity: 1;
+  filter: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  cursor: default;
+  gap: .28em;
+  letter-spacing: 0;
+  font-size: clamp(14px, 1.15rem, 20px);
+  padding: 0 .25em;
+  background: linear-gradient(180deg,#473729,#302823);
+  border: 1px solid #b38650;
+  box-shadow: inset 0 1px #ffffff12;
+  color: #ffdda5;
+  text-shadow: none;
+}
+.ow .launch.session-state.is-active:disabled {
+  background: linear-gradient(180deg,#234238,#182f29);
+  border-color: #508566;
+  color: #bde8c4;
+}
+.launch-title { white-space: nowrap; line-height: 1.25; }
+.launch-time { font-variant-numeric: tabular-nums; }
+.launch-hint {
+  font-weight: 480;
+  font-size: max(12px,.79em);
+  line-height: 1.3;
+  color: #ecddd0;
+}
+.led.launching { background:#f4ba67; box-shadow:0 0 8px #f4ba6730; }

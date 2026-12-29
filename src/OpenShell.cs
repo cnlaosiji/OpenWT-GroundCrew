@@ -36,37 +36,83 @@ sealed partial class Shell
             string.IsNullOrEmpty(m.Str("repo")) ? null : m.Str("repo"), m.Flag("enabled"), m.Flag("builtin"), m.Str("source"), null,
             m.Str("error") == "" ? null : m.Str("error"), [])).ToList();
     }
+    OpenLaunchView? launch;
+    bool externalClient;
+
+    void ShowLaunch(OpenLaunchView next)
+    {
+        if (!IsLoaded || next == launch) return;
+        bool first = launch == null;
+        launch = next;
+        state = state! with { Running = next.Active };
+        if (first) Display();
+        else Send(new { type = "launch", launch = next });
+    }
+
     async Task LaunchOpen(OpenWt ctx)
     {
+        Require(launch == null,"正在启动，请稍候。");
+        ctx.Available();
         Require(Fixes.Supported(ctx) || (!File.Exists(ctx.At("work/" + Station.CumulativeId + "/installed.json")) && ctx.Manifest.Str("openwtVersion") != "1.0.2"), "补丁构建不匹配，无法启动");
         using var lease = Fixes.Supported(ctx) ? new Fixes.LaunchLease() : null;
-        if (lease != null)
-        {
-            Progress("核对版本补丁");
-            await ctx.Fixes.Refresh(ctx, true);
-        }
-        long offset = ctx.LogOffset();
-        using var process = Process.Start(ctx.Entry(false)) ?? throw new IOException("OpenWT 启动失败");
-        state = state! with { Running = true }; Display("正在启动 OpenWT");
-        bool minimized = false;
+        var monitor = new OpenLaunch(ctx.Root);
+        var clock = Stopwatch.StartNew();
+        int Elapsed() => (int)clock.Elapsed.TotalSeconds;
+        bool minimized = false, released = false;
         try
         {
-            var ended = process.WaitForExitAsync();
-            while (!ended.IsCompleted && IsLoaded)
+            ShowLaunch(monitor.Initial(lease != null,Elapsed()));
+            if (lease != null)
             {
-                if (File.Exists(ctx.At("work/offline263-active.request")) || File.Exists(ctx.At("work/release-263.lock"))) lease?.Dispose();
-                if (!minimized && ctx.Settings.Values["min"] == "yes" && Process.GetProcessesByName("aces").Any())
+                var patch = ctx.Fixes.Refresh(ctx,true);
+                while (!patch.IsCompleted && IsLoaded)
                 {
-                    WindowState = WindowState.Minimized; minimized = true;
+                    await Task.WhenAny(patch,Task.Delay(1000));
+                    ShowLaunch(monitor.Initial(true,Elapsed()));
                 }
-                await Task.WhenAny(ended, Task.Delay(2000));
+                await patch;
             }
-            if (!IsLoaded) return;
-            if (process.ExitCode != 0) throw new IOException($"OpenWT 退出码 {process.ExitCode}\n" + ctx.ReadLog(offset));
+            if(!IsLoaded)return;
+            ShowLaunch(monitor.Initial(false,Elapsed()));
+            using var process = Process.Start(ctx.Entry(false)) ?? throw new IOException("OpenWT 启动失败");
+            var ended = process.WaitForExitAsync();
+            while (IsLoaded)
+            {
+                if (!released && (File.Exists(ctx.At("work/offline263-active.request")) || File.Exists(ctx.At("work/release-263.lock"))))
+                {
+                    lease?.Dispose();
+                    released = true;
+                }
+                var next = await Task.Run(() => monitor.Sample(Elapsed(),OpenLaunch.ClientActive(ctx.Root)));
+                if(!IsLoaded)return;
+                ShowLaunch(next);
+                if (next.Active && !minimized && ctx.Settings.Values["min"] == "yes")
+                {
+                    WindowState = WindowState.Minimized;
+                    minimized = true;
+                }
+                if (ended.IsCompleted)
+                {
+                    await ended;
+                    // Some wrappers exit before their client. Keep the launch guard
+                    // and do not restore the window over a live game.
+                    if(!next.Active)break;
+                    await Task.Delay(1000);
+                }
+                else await Task.WhenAny(ended,Task.Delay(next.Active?2000:1000));
+            }
+            if(!IsLoaded)return;
+            if(monitor.ExitProblem(process.ExitCode) is {} problem)throw new IOException(problem);
+            ShowLaunch(monitor.Finishing());
+        }
+        catch
+        {
+            if (IsLoaded && launch != null) ShowLaunch(monitor.Failure());
+            throw;
         }
         finally
         {
-
+            launch = null;
             if (minimized && IsLoaded) WindowState = WindowState.Normal;
         }
     }

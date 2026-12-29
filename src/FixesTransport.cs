@@ -135,7 +135,7 @@ internal static partial class FixesTransport
         for (int i = 0; i < 5; i++)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-            request.Headers.UserAgent.ParseAdd("OpenWT-GroundCrew/0.6.7");
+            request.Headers.UserAgent.ParseAdd("OpenWT-GroundCrew/"+CrewUpdate.Current);
             request.Headers.CacheControl = new() { NoCache = true };
             using var res = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             if ((int)res.StatusCode is 301 or 302 or 303 or 307 or 308)

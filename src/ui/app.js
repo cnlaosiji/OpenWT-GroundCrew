@@ -67,7 +67,7 @@ function render() {
   if (data.open) return drawOpen();
   if (!data.state) {
     $('.shell').classList.add('ow');
-    $('#tools').innerHTML = crewTools('folder');
+    $('#tools').innerHTML = crewTools('settings');
     $('nav').innerHTML = btn(ic('home') + '启动首页', 'folder', 'active');
     $('#toolbar').innerHTML = '<div class="appname">' + ic('folder') + '<h2>选择游戏目录</h2></div>';
     $('#content').innerHTML =
@@ -374,14 +374,35 @@ function modPage(lock) {
     '</div></div>'
   );
 }
+function launcherDisclaimer() {
+  return (
+    '<section class="gc-disclaimer" aria-labelledby="notice-title">' +
+    '<h3 id="notice-title">' +
+    ic('info') +
+    '免责声明</h3>' +
+    '<p><strong>OpenWT 地勤站完全免费</strong>，下载、使用和更新均不收费。</p>' +
+    '<p>本启动器由社区独立开发维护，属于非官方项目，与 Gaijin 无隶属关系。</p>' +
+    '<p>《战争雷霆》（War Thunder）的游戏版权归 Gaijin 及相关权利人所有，商标与第三方内容归各自权利人所有。</p>' +
+    '<p>本启动器不含游戏本体。安装模组或更新前，请备份重要存档。</p></section>'
+  );
+}
 function settings() {
+  if (!data.state) {
+    pop(
+      '启动器设置',
+      launcherDisclaimer(),
+      btn('关闭', 'close') + btn('选择游戏目录', 'selectGameFolder', 'btn red'),
+    );
+    return;
+  }
   pop(
     '启动器设置',
     '<label for="repo">增强补丁的公开 GitHub 仓库</label><input id="repo" placeholder="https://github.com/owner/repo" value="' +
       esc(data.source || '') +
       '"><small>留空时仅使用本地补丁。请只填写可信发布者的仓库。</small><p><label><input id="auto" type="checkbox" ' +
       (data.checkMods ? 'checked' : '') +
-      '> 启动时检查第三方模组更新</label></p><small>读取模组声明的公开仓库，安装前仍会确认。</small>',
+      '> 启动时检查第三方模组更新</label></p><small>读取模组声明的公开仓库，安装前仍会确认。</small>' +
+      launcherDisclaimer(),
     btn('取消', 'close') + btn('保存', 'save', 'red btn'),
   );
 }
@@ -389,6 +410,10 @@ const commands = {
   close: () => dlg.close(),
   author: authorGuide,
   settings,
+  selectGameFolder: () => {
+    dlg.close();
+    post('folder');
+  },
   save: () => {
     let value = $('#repo').value.trim(),
       on = $('#auto').checked;
@@ -451,6 +476,10 @@ dlg.oncancel = (e) => {
   }
 };
 bridge.addEventListener('message', ({ data: d }) => {
+  if (d.type === 'launch') {
+    receiveLaunch(d.launch);
+    return;
+  }
   if (d.type === 'drop-page') {
     if (data.open && ['patches', 'queue', 'authors', 'center', 'update', 'hq'].includes(d.target)) {
       if (d.target === 'hq') gameSection = 'hq';
@@ -486,6 +515,7 @@ bridge.addEventListener('message', ({ data: d }) => {
   }
   if (d.type === 'crew') {
     updateCrew(d.crew);
+    if (!data.state) $('#tools').innerHTML = crewTools('settings');
     return;
   }
   if (d.type === 'question') {

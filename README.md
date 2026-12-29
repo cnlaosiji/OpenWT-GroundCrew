@@ -2,13 +2,19 @@
 
 **OpenWT 地勤站是一款为 OpenWT 玩家制作的社区启动器。** 在首页调好画质、选好模组，就能直接启动游戏。想装新模组或综合补丁，把包拖进窗口就行。
 
-**[下载 Windows 版](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/download/v0.6.7/OpenWT-GroundCrew-0.6.7-win-x64.zip)**　·　[最新版本](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/latest)　·　[安装说明](INSTALL.md)　·　[反馈问题](https://github.com/cnlaosiji/OpenWT-GroundCrew/issues/new/choose)
+**[下载 Windows 版](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/download/v0.6.8/OpenWT-GroundCrew-0.6.8-win-x64.zip)**　·　[最新版本](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/latest)　·　[安装说明](INSTALL.md)　·　[反馈问题](https://github.com/cnlaosiji/OpenWT-GroundCrew/issues/new/choose)
 
 ![地勤站启动首页，左侧切换模组和更新，右侧调整画质并启动游戏](docs/screenshots/home.png)
 
+## 0.6.8 有什么新变化？
+
+点「启动游戏」后，按钮会显示当前阶段和已等待的秒数。你可以看到地勤站正在检查模组、准备缓存，还是等待游戏客户端响应。右上角齿轮打开的「启动器设置」里新增了免责声明。
+
+已经在用 0.6.7？点右上角「地勤站更新」，在「关于与更新」中检查更新即可。
+
 ## 第一次使用
 
-地勤站由社区独立维护，适用于 **Windows 64 位和 OpenWT 1.0.2**。请先准备好游戏本体。
+地勤站由社区独立维护，下载、使用和更新完全免费。适用于 **Windows 64 位和 OpenWT 1.0.2**。请先准备好游戏本体。
 
 1. 下载上面的 Windows 版，完整解压到一个单独的文件夹。
 2. 打开 `OpenWTLauncher.exe`，选择你的 OpenWT 游戏目录。

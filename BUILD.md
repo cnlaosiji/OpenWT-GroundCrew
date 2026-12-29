@@ -10,6 +10,8 @@
 pwsh -NoProfile -File ./tools/Build-Release.ps1
 ```
 
+0.6.8 的启动阶段和等待计时由 `src/OpenLaunch.cs` 与界面共同显示。免责声明位于启动器设置中。补丁工具仍为 0.6.7，内置综合补丁仍为 0.1.1。
+
 主项目位于 `src/`，输出为 `delivery/OpenWTLauncher.exe`。构建使用公开的信任锚，不需要私钥或游戏目录。签名清单由发行者另行提供。自行修改后的程序不会得到发行者签名。
 
 ## 内嵌组件

@@ -195,6 +195,39 @@ function openSettings(graphics) {
     '</div>'
   );
 }
+function launchStatus(l) {
+  const seconds = ['running', 'closing', 'finishing', 'failed'].includes(l.phase)
+    ? ''
+    : ' · ' + l.seconds + ' 秒';
+  return (
+    '<span class="launch-title">' +
+    esc(l.label) +
+    '<span class="launch-time">' +
+    seconds +
+    '</span></span>' +
+    (l.hint ? '<span class="launch-hint">' + esc(l.hint) + '</span>' : '')
+  );
+}
+function receiveLaunch(next) {
+  if (!data.open || !data.launch || next.session !== data.launch.session) return;
+  const previous = data.launch;
+  data.launch = next;
+  data.state.running = next.active;
+  data.waitingStart = !next.active;
+  const button = $('.startzone .launch');
+  if (button) {
+    button.classList.toggle('is-active', next.active);
+    if (previous.phase !== next.phase || previous.label !== next.label || previous.hint !== next.hint)
+      button.innerHTML = launchStatus(next);
+    else if (!next.active && next.phase !== 'closing' && next.phase !== 'finishing' && next.phase !== 'failed')
+      button.querySelector('.launch-time').textContent = ' · ' + next.seconds + ' 秒';
+  }
+  const hero = $('.hero .artlabel span'),
+    foot = $('#open-phase');
+  if (hero) hero.textContent = next.label;
+  if (foot) foot.textContent = next.label;
+  $('footer .led')?.classList.toggle('launching', !next.active);
+}
 function drawOpen() {
   if (!opages[page]) page = 'home';
   const o = data.open,
@@ -205,7 +238,10 @@ function drawOpen() {
     v = o.settings.values,
     busyNow = locked();
   const fixPending = !!o.fixes?.recovery;
-  let heroLabel = fixPending ? '补丁待恢复' : s.running ? '游戏运行中' : s.recovery ? '等待恢复' : '离线机库';
+  const session = data.launch,
+    occupied = s.running || !!session;
+  const status = session?.label || (s.running ? (data.externalClient ? '游戏运行中' : 'OpenWT 忙碌') : '');
+  const heroLabel = status || (fixPending ? '补丁待恢复' : s.recovery ? '等待恢复' : '离线机库');
   $('.shell').classList.add('ow');
   $('#tools').innerHTML = crewTools('owPrefs');
   $('nav').innerHTML = Object.entries(opages)
@@ -227,10 +263,10 @@ function drawOpen() {
   const actions = {
     home:
       action(ic('box') + '高清资源包', 'hq') +
-      action(ic('refresh') + '重新扫描', 'rescan', s.running) +
+      action(ic('refresh') + '重新扫描', 'rescan', occupied) +
       action(ic('down') + '安装队列 (' + q.length + ')', 'queue'),
     mods:
-      action(ic('refresh') + '刷新', 'rescan', s.running) + action(ic('plus') + '添加模组', 'owAdd', busyNow),
+      action(ic('refresh') + '刷新', 'rescan', occupied) + action(ic('plus') + '添加模组', 'owAdd', busyNow),
     featured:
       action('返回更新中心', 'center') +
       action(ic('repo') + '作者仓库', 'authors') +
@@ -348,7 +384,7 @@ function drawOpen() {
         '<bdi>' + esc(s.root) + '</bdi>' + ic('folder'),
         'folder',
         'path',
-        'title="' + esc(s.root) + '" ' + off(s.running),
+        'title="' + esc(s.root) + '" ' + off(occupied),
       ),
     ) +
     row('识别状态', tag(ic('check') + '已识别')) +
@@ -368,32 +404,41 @@ function drawOpen() {
     action(
       ic(s.recovery ? 'refresh' : 'shield') + (s.recovery ? '恢复中断事务' : '环境检查'),
       s.recovery ? 'owRecover' : 'owCheck',
-      s.running,
+      occupied,
       'btn apply',
     ) +
     '</article>' +
     '<div class="panel startzone">' +
-    (fixPending
-      ? action(ic('refresh') + '补丁待恢复', 'patches', false, 'red launch')
-      : action(ic('play') + (s.running ? '游戏运行中' : '启动游戏'), 'start', busyNow, 'red launch')) +
+    (session
+      ? action(
+          launchStatus(session),
+          'start',
+          true,
+          'launch session-state' + (session.active ? ' is-active' : ''),
+        )
+      : fixPending
+        ? action(ic('refresh') + '补丁待恢复', 'patches', false, 'red launch')
+        : action(ic('play') + (status || '启动游戏'), 'start', busyNow, 'red launch')) +
     '</div>';
   $('footer').innerHTML =
-    '<i class="led"></i>' +
+    '<i class="led' +
+    (session && !session.active ? ' launching' : '') +
+    '"></i><span id="open-phase" role="status">' +
     esc(
-      fixPending
-        ? '补丁待恢复'
-        : s.running
-          ? '游戏运行中'
+      status ||
+        (fixPending
+          ? '补丁待恢复'
           : s.recovery
             ? '需要恢复'
             : o.settings.changed
               ? '设置已保存 · 下次启动生效'
-              : '已就绪',
+              : '已就绪'),
     ) +
+    '</span>' +
     '<span id="draft-mark" hidden>　·　存档设置未保存</span><span class="divide"></span><span class="footnote">' +
     esc(o.lastCheck || (page === 'home' ? '可拖入模组、补丁或升级包' : 'OpenWT · ' + s.engine)) +
     '</span><span class="last"></span>' +
-    btn('切换游戏目录', 'folder', '', off(s.running)) +
+    btn('切换游戏目录', 'folder', '', off(occupied)) +
     '<span class="divide"></span>地勤站 v' +
     esc(data.crew.current);
   draftMark();
@@ -725,6 +770,7 @@ function drawRows() {
 function handleOpen(k) {
   const [cmd, id, arg] = k.split(':'),
     o = data.open;
+  if (cmd === 'start' && locked()) return true;
   if (handleHq(cmd, id)) return true;
   if (questionId && cmd === 'close') {
     replyOpen(-1);
@@ -775,7 +821,8 @@ function handleOpen(k) {
           esc(data.state.root) +
           '</p><p><label><input id="auto" type="checkbox" ' +
           (data.checkMods ? 'checked' : '') +
-          '> 打开时检查第三方模组更新</label></p><small>只查询已声明的 GitHub 仓库，安装前确认。</small>',
+          '> 打开时检查第三方模组更新</label></p><small>只查询已声明的 GitHub 仓库，安装前确认。</small>' +
+          launcherDisclaimer(),
         btn('切换目录', 'chooseRoot') + btn('保存', 'saveOpen', 'btn red'),
       ),
     chooseRoot: () => {
