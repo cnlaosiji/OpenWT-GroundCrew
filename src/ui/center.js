@@ -140,9 +140,24 @@ function fixCard(f) {
     '">' +
     esc(fixStatus(f)) +
     '</span></div>' +
-    fixList(f) +
+    (f.installedSchema === 2 && f.installedNotes
+      ? '<div class="fix-upgrade"><b>已安装 · ' +
+        esc(f.installedCount) +
+        ' 项修复</b><br>' +
+        esc(f.installedNotes) +
+        '</div>'
+      : f.candidateSchema === 2
+        ? ''
+        : fixList(f)) +
     (next && f.candidateVersion !== f.builtinVersion
-      ? '<div class="fix-upgrade"><b>v' + esc(f.candidateVersion) + '</b>　' + esc(f.notes) + '</div>'
+      ? '<div class="fix-upgrade"><b>v' +
+        esc(f.candidateVersion) +
+        '</b>' +
+        (f.candidateSchema === 2
+          ? ' · ' + esc(f.fixCount) + ' 项修复 · ' + esc(f.targetCount) + ' 个文件<br>'
+          : '　') +
+        esc(f.notes) +
+        '</div>'
       : '') +
     (f.installed === false ? '<div class="fix-offline">内置补丁可离线安装，也可拖入补丁包</div>' : '') +
     '<div class="patch-lane"><span>在线更新 · ' +
@@ -153,6 +168,7 @@ function fixCard(f) {
     (detail ? '<div class="fix-result" role="status">' + esc(detail) + '</div>' : '') +
     '<div class="actions">' +
     main +
+    (f.needsLauncher ? action('地勤站更新', 'crew', false, 'btn patch-boost') : '') +
     (f.checkedAt && !f.recovery ? action('强制刷新', 'fixForce', locked(), 'link') : '') +
     action('刷新本地状态', 'fixStatus', false, 'link') +
     '</div></article>'

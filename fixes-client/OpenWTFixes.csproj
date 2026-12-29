@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <Version>0.6.7</Version>
+    <Version>0.6.9</Version>
     <Product>OpenWT 地勤站补丁工具</Product>
     <DebugType>none</DebugType>
     <Deterministic>true</Deterministic>
@@ -17,7 +17,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.cs;Adapter.cs;Attachments.cs;FixesContract.cs"/>
-    <EmbeddedResource Include="catalog.pem;trusted.py;runtime.lock;LICENSE;OPENWT-NOTICE.txt" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="catalog.pem;bridge.json;targets.json;targets.lock;trusted.py;runtime.lock;LICENSE;OPENWT-NOTICE.txt" LogicalName="%(Filename)%(Extension)" />
     <None Update="LICENSE;OPENWT-NOTICE.txt" CopyToPublishDirectory="Always" ExcludeFromSingleFile="true" />
   </ItemGroup>
 </Project>

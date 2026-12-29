@@ -173,7 +173,7 @@ def fc_status(root):
     return dict(version=version,enabled=active)
 
 
-def preview(root,z,m,ops,tex):
+def preview(root,z,m,ops,tex,verified=None):
     check_idle(root)
     insist(not safe(root,STORE+"/pending.json").exists(),"上次更新未完成，请先恢复")
     client=read_json(safe(root,CLIENT))
@@ -182,6 +182,7 @@ def preview(root,z,m,ops,tex):
            and client.get("openwtVersion") in ("1.0.1","1.0.2") and build in BUILDS,"当前客户端构建不在已验证范围内")
     insist((client["openwtVersion"]=="1.0.2")==(build==FINAL),"版本和构建号不匹配")
     current={}
+    retained=[]
     warnings=[]
     conflicts=[]
     blocked=[]
@@ -192,6 +193,9 @@ def preview(root,z,m,ops,tex):
         path=safe(root,name)
         old=current[name]=file_hash(path)
         if old==op["to_sha256"]:
+            continue
+        if build==FINAL and verified and old is not None and verified.get(name)==old:
+            retained.append(name)
             continue
         changed.append(name)
         if old is not None:
@@ -209,7 +213,8 @@ def preview(root,z,m,ops,tex):
     fc=fc_status(root)
     if build!=m["fromBuildId"] and build!=FINAL:
         warnings.append("当前构建不同于包内声明的来源。此兼容覆盖包已经按目标文件逐项检查。")
-    if fc["version"] or fc["enabled"] or any(COMPOSER in c for c in conflicts):
+    if retained:warnings.append("已保留通过核验的游戏版本补丁文件。")
+    if build!=FINAL and (fc["version"] or fc["enabled"] or any(COMPOSER in c for c in conflicts)):
         warnings.append("wop.fc "+str(fc["version"] or "版本未知")+("（已启用）" if fc["enabled"] else "")+
                         " 可能失效。模组和开关原样保留，升级后请使用与 1.0.2 匹配的适配版。")
     if build==FINAL and changed:
@@ -430,7 +435,9 @@ def run(root,mode,path=None,token=None,fault=None):
     with path.open("rb") as file:
         z,raw,index,m,ops,tex=inspect_zip(file)
         with z,locked(root):
-            report,before,missing=preview(root,z,m,ops,tex)
+            snapshot='@SIGNED_TARGETS@'
+            trusted=json.loads(snapshot) if mode=="preview" and snapshot.startswith("{") else None
+            report,before,missing=preview(root,z,m,ops,tex,trusted)
             if mode=="preview":return report
             insist(not report["blocked"] and not report["already"],"无法安装或已经是目标版本")
             insist(report["token"]==token,"本地文件、模组或构建发生变化，请重新预览。")

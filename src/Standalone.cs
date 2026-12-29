@@ -15,6 +15,8 @@ static class Standalone
         Require(action is "preview" or "install" or "undo" or "recover", "未知独立包操作");
         ctx.Available(action == "recover");
         Require(!Process.GetProcessesByName("OpenWT贴花管理器").Any(), "请先退出贴花管理器");
+        var verified=action=="preview"?await Fixes.VerifiedOverlay(ctx,true):new Dictionary<string,string>();
+        if(action=="undo"&&File.Exists(ctx.At("work/"+Station.CumulativeId+"/installed.json")))throw new IOException("请先回退游戏版本补丁，再撤销本体升级。");
         var start = new ProcessStartInfo(ctx.At("runtime/python/python.exe"))
         {
             UseShellExecute = false,
@@ -30,7 +32,7 @@ static class Standalone
         foreach (var arg in new[] { "-I", "-B", "-S", "-X", "utf8", "-", action, zip, token }) start.ArgumentList.Add(arg);
         using var worker = Process.Start(start) ?? throw new IOException("无法启动内置数据更新工具");
         var errors = worker.StandardError.ReadToEndAsync();
-        var source = Resource("standalone.py").Replace("@BASE_TABLE@", Resource("standalone-base.json"));
+        var source = Resource("standalone.py").Replace("@BASE_TABLE@", Resource("standalone-base.json")).Replace("@SIGNED_TARGETS@",JsonSerializer.Serialize(verified));
         await worker.StandardInput.WriteAsync(source);
         worker.StandardInput.Close();
         JsonObject? result = null;

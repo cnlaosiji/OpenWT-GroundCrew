@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
@@ -27,11 +30,25 @@ static class Adapter
             if ((File.GetAttributes(p) & FileAttributes.ReparsePoint) != 0) throw new Refusal("unsafe_path");
     }
 
+    // FileStandardInfo is queried on the already opened file. Do not accept
+    // shared aliases as input, including archives and the staged runtime.
+    [StructLayout(LayoutKind.Sequential)]
+    struct StandardInfo {
+        public long AllocationSize, EndOfFile;
+        public uint Links;
+        public byte DeletePending, Directory;
+    }
+    [DllImport("kernel32.dll", ExactSpelling=true)]
+    static extern bool GetFileInformationByHandleEx(Microsoft.Win32.SafeHandles.SafeFileHandle h,
+        int infoClass, out StandardInfo data, uint size);
+
     public static byte[] ReadLocal(string path, int limit, string code)
     {
         try {
             Physical(path);
             using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (!GetFileInformationByHandleEx(input.SafeFileHandle,1,out var info,(uint)Marshal.SizeOf<StandardInfo>()) ||
+                info.Links!=1 || info.DeletePending!=0 || info.Directory!=0) throw new Refusal("unsafe_path");
             if (input.Length > limit) throw new Refusal(code);
             byte[] bytes = new byte[input.Length];
             input.ReadExactly(bytes);
@@ -90,7 +107,15 @@ static class Adapter
             string parent = LocalPath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
             Physical(parent);
             string dir = Path.Combine(parent, "OpenWTFixes-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(dir);
+            if (!OperatingSystem.IsWindows()) throw new Refusal("runtime");
+            using var identity=WindowsIdentity.GetCurrent();
+            var access=new DirectorySecurity();
+            access.SetAccessRuleProtection(true,false);
+            access.AddAccessRule(new FileSystemAccessRule(identity.User ?? throw new Refusal("runtime"),
+                FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                PropagationFlags.None, AccessControlType.Allow));
+            if (Directory.Exists(dir)) throw new Refusal("unsafe_path");
+            new DirectoryInfo(dir).Create(access);
             try {
                 Physical(dir);
                 Stage(root, dir);
@@ -117,7 +142,7 @@ static class Adapter
                     throw new Refusal("timeout");
                 }
                 var text = output.GetAwaiter().GetResult();
-                if (text.Length is 0 or > 8192 || errors.Result.Length != 0) throw new Refusal("adapter");
+                if (text.Length is 0 or > 32768 || errors.Result.Length != 0) throw new Refusal("adapter");
                 var result = JsonNode.Parse(text, null, new JsonDocumentOptions { AllowDuplicateProperties = false })!.AsObject();
                 if (child.ExitCode != 0 || result["ok"]?.GetValue<bool>() != true)
                     throw new Refusal(result["error"]?.GetValue<string>() ?? "adapter");
@@ -126,6 +151,8 @@ static class Adapter
                     result["version"]?.GetValue<string>() != (current == "" ? Target : current) ||
                     result["launchAllowed"]?.GetValue<bool>() != true ||
                     result["installed"]?.GetValue<bool>() is not bool installed ||
+                    result["installedSchema"]?.GetValue<int>() is not int schema ||
+                    (installed ? schema is not (1 or 2) : schema!=0) ||
                     installed != (current != "") || result["canRollback"]?.GetValue<bool>() != installed ||
                     (op=="install" && current!=data!.Meta.Version) || (op=="uninstall" && installed))
                     throw new Refusal("adapter");

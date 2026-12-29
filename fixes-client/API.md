@@ -1,31 +1,33 @@
-# 地勤站补丁工具 0.6.7 · Windows x64 · CLI v1
+# 补丁客户端 CLI · 0.6.9
 
-交付 `delivery/OpenWTFixes.exe`，依赖 .NET 10 x64 运行时。独立目录运行，不替换任何启动器或本体文件。仅支持 OpenWT 1.0.2 构建 2.63.0.32-9501ac2dfa2269b3。双击进入中文控制台，也可传入 `ui --root "游戏根目录"`。下列 CLI 命令均非交互，路径请传绝对路径，用 ProcessStartInfo.ArgumentList 分项传参，禁止 Shell 拼接。
+适用 OpenWT 1.0.2，构建 2.63.0.32-9501ac2dfa2269b3。使用 Windows 本机绝对路径，启动器通过 ProcessStartInfo.ArgumentList 逐项传参。双击或 ui --root ROOT 为中文交互入口。以下命令不交互。
 
 ```text
 OpenWTFixes.exe version
 OpenWTFixes.exe selftest
 OpenWTFixes.exe status --root ROOT
 OpenWTFixes.exe prelaunch --root ROOT
-OpenWTFixes.exe check [--local DIR]
-OpenWTFixes.exe preview-install --root ROOT [--local DIR]
-OpenWTFixes.exe install --root ROOT [--local DIR] --token TOKEN --yes
+OpenWTFixes.exe check --local DIR
+OpenWTFixes.exe preview-install --root ROOT --local DIR
+OpenWTFixes.exe install --root ROOT --local DIR --token TOKEN --yes
 OpenWTFixes.exe preview-uninstall --root ROOT
 OpenWTFixes.exe uninstall --root ROOT --token TOKEN --yes
 OpenWTFixes.exe recover --root ROOT --yes
 ```
 
-* stdout 为单行 UTF-8 JSON，退出码 0 且 ok=true 才成功，1 为拒绝或失败，2 为参数错误。失败含 error、message 和 launchAllowed=false。version 和 selftest 均检查内嵌脚本、运行时清单、公钥与两份许可文件，返回 toolVersion、buildId、spkiSha256、adapterSha256 和 assetsVerified。外部三件附件另用 check --local DIR 校验。status/prelaunch 与两种预览、提交、恢复成功返回 id、version、installed、canRollback、launchAllowed。installedVersion 为已装补丁版本，未安装为空。未提供本地状态的独立 check 返回空字符串。预览返回 changes 和 token。check 独立验签校验数据包，无需游戏目录，返回 id、version、buildId、notes、sha256、verified=true。安装预览和提交也附这些字段。
-* 省略 --local 时从 GitHub 的 cnlaosiji/OpenWT-GroundCrew-Updates 固定发行标签 groundcrew.fixes.v1_0_2-v0.1.1 读取。DIR 为同放 fixes-catalog.json、fixes-catalog.json.sig 和 groundcrew.fixes.v1_0_2.zip 的目录。每次都重验，不信任缓存。没有公钥、地址、Python 或脚本覆盖选项。新版检查由启动器选择签名附件，传 --local。
-* 先读 status，安装调用 preview-install，展示根路径、notes、版本与改动。changes=false 时结束。仅用户明确同意后以相同参数加原 token 和 --yes 提交，随后读 status。回退用 preview-uninstall 和 uninstall，无需附件。仅 recovery_required 时征得确认后 recover，复查 status 和 prelaunch。busy/foreign_lock 等待其他操作，stale_preview 重新预览，其他错误保留现场。禁止自动提交、强制覆盖、自动恢复或清锁。
-* 启动器对所有启动入口先持有 Windows 命名互斥 `Local\OpenWT.GroundCrew.Fixes.v1`，再执行 prelaunch（该子命令不申请此外层互斥），仅本次退出 0 且 ok 和 launchAllowed 均为 true 才允许启动，持有至游戏已建立活动标记。启动器不得持该互斥调用提交或恢复，工具会自行申请。超时、崩溃、缺失、无效输出均停止，建议每次等待最多 180 秒。工具本身永不启动游戏。
+* stdout 单行 UTF-8 JSON。退出码 0 且 ok=true 才成功。错误返回 1，参数错误返回 2，包含 error、message，launchAllowed=false。非零、超时、缺字段、非预期日志均停止。建议单次等待上限 180 秒。
+* version 和 selftest 校验内置资源，返回 toolVersion、buildId、spkiSha256、adapterSha256、runtimeLockSha256、bridgeSha256、targetPolicySha256、schemas、assetsVerified，以及原始 0.1.1 的 catalogSha256 与 packageSha256。
+* DIR 下要求原始 fixes-catalog.json、fixes-catalog.json.sig 与 groundcrew.fixes.v1_0_2.zip。启动器获取并核验外层静态 envelope 后，始终使用 --local，重复使用受保护的同一附件目录。独立命令省略 --local 仅检查旧版 0.1.1 固定 GitHub 地址。工具无运行时密钥、主机、脚本或白名单覆盖入口。
+* check、preview-install、install 返回已验签候选 id、version、schema、minLauncherVersion、targets、notes、buildId、catalogSha256、sha256、verified。v1 的 minLauncherVersion 为原样空字符串。check 不检查本机，installedVersion 为空。验签和静态检查通过后，仍需游戏根预演才能确认本机状态和实际输出摘要。
+* 所有带游戏根目录的成功操作返回 installed、installedVersion、installedSchema、installedTargets、canRollback、launchAllowed。未安装时版本为空字符串、协议为 0、目标为空数组。除带附件命令外，version 是实装版本，未装时回 0.1.1。启动判定只能使用本次 prelaunch。
+* 预览返回 changes、token、affectedTargets、addedTargets、removedTargets。数组依次为旧新并集、新增和恢复原件的目标，按 ordinal 排序。changes=false 无需提交。确认前展示版本变化、候选说明、目录和涉及的文件。用户明确同意后以原参数、token 和 --yes 提交，再复核 status 及 prelaunch。拒绝跨版本重放令牌、同版异包、降级与 v2 回到 v1。旧工具生成的未提交预览请重做。
+* recovery_required 时阻止启动，明确确认后 recover，再读 status 及 prelaunch。busy、foreign_lock 等待其他操作，stale_preview 重新预览。signature、update_tool、unsupported_version、package、metadata_conflict、backup_conflict、unsafe_path 及目标或依赖冲突均保留现场，禁止自动覆盖或清锁。
+* 启动器在所有启动入口先持有 Windows 命名互斥 Local\OpenWT.GroundCrew.Fixes.v1，再调用 prelaunch，要求本次 ok 和 launchAllowed 均为 true，持有至游戏建立活动标记。不得持有该互斥调用 install、uninstall 或 recover。工具不启动游戏。
 
-# RC6 内置补丁工具接口
+## v2 限额
 
-交付 delivery/OpenWTFixes.exe，.NET 10 x64 框架依赖，工具版号 0.6.7，内置补丁基线 0.1.1。正式 SPKI、补丁 id、构建、文件名、CLI 参数、退出码和启动器互斥维持原约定。交付摘要以 READY.txt 为准。所有线上与内置安装都由调用方使用 --local DIR，工具不查 Releases。
+原始索引 1–65536 字节，严格 UTF-8，无 BOM，无重复键。签名为 88 字节标准 Base64，解码为 P1363 固定 64 字节。ZIP 不超过 1 MiB，仅允许三个非空根文件 delta.json、fixes.json、FIXES.md，各小于 512 KiB。每目标最多 4096 个按原件偏移严格递增且互不重叠的编辑，单个输出文件不超过 2 MiB。当前 v2 固定同仓库的 groundcrew.fixes.v1_0_2-p2-vX.Y.Z 正式标签，最低补丁版本 0.1.3。
 
-* check --local DIR 无根目录，返回 verified=true、version（候选）、sha256、notes、buildId、id，installedVersion 为空。调用方比对候选版本和 tag。不可用 check 判断本地状态。
-* preview-install --root ROOT --local DIR 和 install --root ROOT --local DIR --token TOKEN --yes 均返回已验签候选 version。installedVersion 是操作后的实际版本（预览不写入）。同版同包 changes=false，降级拒绝 downgrade，同版不同内容拒绝 version_conflict。升级必须用原版备份计算，不叠加差分。
-* status、prelaunch、preview-uninstall、uninstall、recover 的 version 是返回时的实装版本，未安装时回 0.1.1，installedVersion 为实装版本或空。0.1.1 旧回执、备份和中断标记继续可用。回退恢复到未装补丁的原版。失败 ok=false、launchAllowed=false。未知版本元数据损坏时保留现场。
-* 版本为无前导零的 x.y.z，每段 1–5 位，最低 0.1.1。索引不超过 65536 字节，签名 88 字节无换行，数据 ZIP 不超过 1 MiB。v1 固定三个根成员单件小于 512 KiB。0.1.1 固定原始索引及原始包摘要，新版本仅限相同正式目录公钥签署的累积包，同一构建，同两个目标路径。
+## 固定目标例外
 
+第 32 项 core/session_composer.py 的签名身份永远是 stock，且必须同时声明 core/reactive_gui.py 和 GC102-014。安装器以完整哈希选择已知的原版或火控布局，不从 ZIP 接收变体。合法火控切换不改变已装补丁的目录哈希。预演后切换应重新预演，事务中切换时返回 bridge_changed，未知布局返回 bridge_layout；两者均禁止自动覆盖或自动删锁。

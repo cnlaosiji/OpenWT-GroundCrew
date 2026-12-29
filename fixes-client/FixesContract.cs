@@ -11,12 +11,12 @@ using System.Collections.Generic;
 
 namespace GroundCrew.Publisher;
 
-// Frozen data contract. The client entry point has no caller-selected production pin.
+// Only compile-time trust material can authorize a release or a target.
 public static class FixesContract
 {
     public const string Id="groundcrew.fixes.v1_0_2", Target="0.1.1", Game="1.0.2", Build="2.63.0.32-9501ac2dfa2269b3";
     public const string ProductionPin="718c333a968c67763d0a480ef203045b8ca676d2a374673780dd5a82de5660d0";
-    public const string ReleaseRoot="https://github.com/cnlaosiji/OpenWT-GroundCrew-Updates/releases/download/"+Id+"-v", BaseUrl=ReleaseRoot+Target+"/";
+    public const string TagRoot="https://github.com/cnlaosiji/OpenWT-GroundCrew-Updates/releases/download/"+Id, BaseUrl=TagRoot+"-v"+Target+"/";
     public const string Index="fixes-catalog.json", Zip=Id+".zip", IndexUrl=BaseUrl+Index;
     public const string ZipHash="3ceb70ecaf319303d3514634179016777a88ab0d96575a8425bdc2d35167eaf3";
     public const string RawHash="afb2c06143320cf0a67f63fb1ae316f30ca4acf16859620c655e05f0345fbd6e";
@@ -44,9 +44,14 @@ public static class FixesContract
         } catch { key.Dispose();throw; }
     }
 
-public const string ToolVersion="0.6.7";
+    public const string ToolVersion="0.6.9";
+    internal const string Composer="core/session_composer.py";
+    internal static readonly string[] LegacyTargets=["backend/maps.py","core/reactive_gui.py"];
+    internal sealed record OriginalSource(string hash, int length);
+    internal static readonly Dictionary<string,OriginalSource> Allowed=
+        JsonSerializer.Deserialize<Dictionary<string,OriginalSource>>(Assets.Policy)!;
     internal sealed record Catalog(string Version, string Notes, int Size, string Digest,
-        Dictionary<string,string> Members, string[] Includes);
+        Dictionary<string,string> Members, string[] Includes,int Schema,string[] Targets);
     internal static bool Digest(string? h) => h is {Length:64} && h.All(char.IsAsciiHexDigitLower);
     internal static bool ValidVersion(string v) => Regex.IsMatch(v,
         @"\A(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){2}\z") && new Version(v)>=new Version(Target);
@@ -67,23 +72,37 @@ public const string ToolVersion="0.6.7";
         try {
             using var doc=Parse(raw);
             var d=doc.RootElement;
-            Fields(d,"schema","product","id","version","openwtVersion","buildId","category","cumulative","includes","notes","package","members");
+            int schema=d.GetProperty("schema").GetInt32();
+            string[] fields=["schema","product","id","version","openwtVersion","buildId","category","cumulative","includes","notes","package","members"];
+            string[] targets=LegacyTargets;
+            if (schema==1) Fields(d,fields);
+            else {
+                Check(schema==2,"不支持的目录协议");
+                Fields(d,[..fields,"minLauncherVersion","targets"]);
+                Check(S(d,"minLauncherVersion")==ToolVersion,"请更新地勤站");
+                targets=d.GetProperty("targets").EnumerateArray().Select(x=>x.GetString()??"").ToArray();
+                Check(targets.Length is >0 and <=32 && targets.Length<=Allowed.Count &&
+                    targets.SequenceEqual(targets.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)) &&
+                    targets.All(Allowed.ContainsKey),"不受支持的补丁目标");
+            }
             string version=S(d,"version"),notes=S(d,"notes");
-            if (!ValidVersion(version)) throw new Refusal("unsupported_version");
+            if (!ValidVersion(version) || schema==2 && new Version(version)<new Version("0.1.3")) throw new Refusal("unsupported_version");
             var ids=d.GetProperty("includes").EnumerateArray().Select(x=>x.GetString()??"").ToArray();
-            Check(d.GetProperty("schema").GetInt32()==1 && S(d,"product")=="OpenWT-GroundCrew-Fixes" &&
+            Check(S(d,"product")=="OpenWT-GroundCrew-Fixes" &&
                 S(d,"id")==Id && S(d,"openwtVersion")==Game && S(d,"buildId")==Build &&
                 S(d,"category")=="版本补丁" && d.GetProperty("cumulative").GetBoolean() &&
                 ids.Length is >=2 and <=256 && ids.Contains("GC102-001") && ids.Contains("GC102-002") &&
                 ids.Distinct().Count()==ids.Length && ids.All(x=>Regex.IsMatch(x,@"\AGC102-[0-9]{3,5}\z")) &&
                 !string.IsNullOrWhiteSpace(notes) && notes.Length<=4096 &&
                 !notes.Any(c=>char.IsControl(c) && c is not ('\n' or '\r' or '\t')),"补丁身份或范围不符");
+            if (targets.Contains(Composer))
+                Check(schema==2 && targets.Contains("core/reactive_gui.py") && ids.Contains("GC102-014"),"会话桥接缺少配套修复");
             var p=d.GetProperty("package");
             Fields(p,"file","url","size","sha256");
             int size=p.GetProperty("size").GetInt32();
             string hash=S(p,"sha256");
             Check(size is >0 and <=1048576 && Digest(hash) && S(p,"file")==Zip &&
-                S(p,"url")==ReleaseRoot+version+"/"+Zip,"附件地址或摘要不匹配");
+                S(p,"url")==TagRoot+(schema==1?"-v":"-p2-v")+version+"/"+Zip,"附件地址或摘要不匹配");
             var m=d.GetProperty("members");
             Fields(m,Files.Keys.ToArray());
             var members=Files.Keys.ToDictionary(k=>k,k=>S(m,k));
@@ -91,7 +110,7 @@ public const string ToolVersion="0.6.7";
             if (version==Target)
                 Check(Hash(raw)==RawHash && size==ZipSize && hash==ZipHash &&
                     Files.All(k=>members[k.Key]==k.Value),"内置版摘要不符");
-            return new(version,notes,size,hash,members,ids);
+            return new(version,notes,size,hash,members,ids,schema,targets);
         } catch(Refusal) { throw; }
         catch { throw new Refusal("update_tool"); }
     }
@@ -108,26 +127,52 @@ public const string ToolVersion="0.6.7";
         ["data/modification-catalog.json"]="3c3a4ca6924fc4190f8c9c2affe95e4ce76b9be9dfa3847c5de74adcba70a0b9",
     };
 
-    static void ValidateDelta(JsonElement d,string version) {
-        Fields(d,"before","changes","member","display");
+    const string Archive="client/game.vromfs.bin";
+    const string ArchiveHash="01f8e668ee2fbb7b74bd746258d11b0556f5c20545886fadb7d9792367a1636f";
+    static void ValidateDelta(JsonElement d,Catalog cat) {
+        if (cat.Schema==1) Fields(d,"before","changes","member","display");
+        else {
+            Fields(d,"schema","before","changes");
+            Check(d.GetProperty("schema").GetInt32()==2,"差分版本不一致");
+        }
         var original=d.GetProperty("before");
-        Fields(original,Original.Keys.ToArray());
-        Check(Original.All(p=>S(original,p.Key)==p.Value),"原件不匹配");
+        if (cat.Schema==1) Fields(original,Original.Keys.ToArray());
+        Check(Original.All(p=>S(original,p.Key)==p.Value),"固定原件不匹配");
+        foreach (var p in original.EnumerateObject()) {
+            if (Original.ContainsKey(p.Name)) continue;
+            if(cat.Schema==2 && p.Name==Archive && p.Value.GetString()==ArchiveHash) continue;
+            Check(cat.Schema==2 && Allowed.TryGetValue(p.Name,out var src) &&
+                p.Value.GetString()==src.hash,"未知依赖或原件不匹配");
+        }
+        Check(!original.TryGetProperty(Composer,out _) || cat.Targets.Contains(Composer),
+            "会话桥接不能只声明依赖");
         var changes=d.GetProperty("changes");
-        Fields(changes,"backend/maps.py","core/reactive_gui.py");
+        Fields(changes,cat.Targets);
         foreach(var row in changes.EnumerateObject()) {
             var r=row.Value;
             Fields(r,"before","after","edits");
-            Check(S(r,"before")==Original[row.Name] && Digest(S(r,"after")),"目标摘要无效");
-            int last=0;
+            if (row.Name==Composer) {
+                using var bridge=Parse(Assets.Bridge);
+                // Compare typed values and every edit byte; never trust a layout or
+                // an alternative physical preimage provided by a signed attachment.
+                Check(cat.Schema==2 && JsonElement.DeepEquals(r,bridge.RootElement.GetProperty("stock")),
+                      "只接受固定的会话桥接差分");
+            }
+            var source=Allowed[row.Name];
+            string after=S(r,"after");
+            Check(S(original,row.Name)==source.hash && S(r,"before")==source.hash && Digest(after),"目标摘要无效");
+            int last=0,previous=-1,output=source.length;
             var edits=r.GetProperty("edits");
             Check(edits.GetArrayLength()<=4096,"编辑范围过大");
             foreach(var e in edits.EnumerateArray()) {
-                Check(e.GetArrayLength()==3 && e[0].GetInt32()>=last &&
-                    e[1].GetInt32()>=e[0].GetInt32() && e[1].GetInt32()<=2097152 &&
-                    e[2].GetString() is string s && !s.Contains('\0'),"非法差分");
-                last=e[1].GetInt32();
+                Check(e.GetArrayLength()==3,"非法编辑");
+                int a=e[0].GetInt32(),b=e[1].GetInt32();
+                string text=e[2].GetString()??throw new InvalidDataException();
+                Check((cat.Schema==1 || a!=previous) && last<=a && a<=b && b<=source.length && !text.Contains('\0'),"非法差分");
+                output=checked(output+Text.GetByteCount(text)-(b-a));
+                previous=a; last=b;
             }
+            Check(output is >0 and <=2097152,"输出超出范围");
         }
     }
 
@@ -146,7 +191,7 @@ public const string ToolVersion="0.6.7";
             Check(input.ReadByte()==-1 && Hash(buf)==cat.Members[e.FullName],"ZIP 内文件被修改");
             if(e.FullName=="delta.json") {
                 using var doc=Parse(buf);
-                ValidateDelta(doc.RootElement,cat.Version);
+                ValidateDelta(doc.RootElement,cat);
             } else if(e.FullName=="fixes.json") {
                 using var doc=Parse(buf);
                 var f=doc.RootElement;
@@ -154,6 +199,11 @@ public const string ToolVersion="0.6.7";
                     S(f,"buildId")==Build && S(f,"category")=="版本补丁" && f.GetProperty("cumulative").GetBoolean() &&
                     f.GetProperty("includes").EnumerateArray().Select(x=>x.GetString()).SequenceEqual(cat.Includes),
                     "附件元数据不匹配");
+                if (cat.Schema==2) {
+                    if (f.TryGetProperty("schema",out var schema)) Check(schema.GetInt32()==cat.Schema,"元数据版本不同");
+                    if (f.TryGetProperty("minLauncherVersion",out var min)) Check(min.GetString()==ToolVersion,"最低版本不同");
+                    if (f.TryGetProperty("targets",out var names)) Check(names.EnumerateArray().Select(n=>n.GetString()).SequenceEqual(cat.Targets),"元数据目标不同");
+                }
             } else _=Text.GetString(buf);
         }
     }

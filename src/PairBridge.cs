@@ -22,6 +22,7 @@ static class PairBridge
         Require(op is "status" or "preflight" or "install" or "preview-rollback" or "rollback" or "recover", "无效的配套操作");
         if (op == "recover") Require(Recovery(ctx), "未发现属于本程序的火控事务");
         ctx.Available(op == "recover");
+        var verified=op=="recover"?await Fixes.RecoveryOverlay(ctx):await Fixes.VerifiedOverlay(ctx);
         using var temp = new PrivateStage();
         var files = new List<FileStream>();
         try
@@ -31,7 +32,7 @@ static class PairBridge
                 var dst = temp.PathFor(name);
                 using var source = typeof(PairBridge).Assembly.GetManifestResourceStream("pair." + name) ?? throw new IOException("缺少内嵌配套工具 " + name);
                 var f = new FileStream(dst, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read);
-                files.Add(f); source.CopyTo(f); f.Flush(true);
+                files.Add(f); Fixes.StageHelper(name,source,f,verified); f.Flush(true);
             }
             var start = new ProcessStartInfo(ctx.At("runtime/python/python.exe"))
             {
@@ -53,6 +54,7 @@ static class PairBridge
             Require(output.Length > 0, "配套工具未返回结果 " + error[..Math.Min(error.Length, 360)]);
             var result = Parse<JsonObject>(output);
             if (op != "status") Require(process.ExitCode == 0 && result.Flag("ok"), result.Str("error") + " " + result.Str("message"));
+            if(op is "install" or "rollback" or "recover" && Fixes.Supported(ctx))await ctx.Fixes.Refresh(ctx,true);
             return result;
         }
         finally { foreach (var f in files) f.Dispose(); }

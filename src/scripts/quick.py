@@ -3,6 +3,9 @@
 import contextlib, csv, hashlib, io, json, os, stat, sys, tempfile, uuid, zipfile
 from pathlib import Path
 
+_tools=Path(__file__).resolve().parent
+sys.path.insert(0,str(_tools if (_tools/'layout.py').is_file() else _tools/'pair'))
+from layout import split_composer
 ROOT = Path.cwd()
 BUILD = '2.63.0.32-9501ac2dfa2269b3'
 PUBLISHED = '8a17b83ca0632056455f4dabd1dc57e7891f9223256349ed8d7d6adf87d44041'
@@ -106,16 +109,18 @@ def verify_modules(manifest):
                  'backend/save_migration.py','core/mod_conflicts.py','core/mod_overrides.py','tools/wtvromfs.py'):
         require(sha(read(file))==manifest['files'][file],'原生组件已更改 '+file)
     composer='core/session_composer.py'
-    paired=sha(read(composer))!=manifest['files'][composer]
+    physical=read(composer)
+    plain,_=split_composer(physical)
+    paired=sha(plain)!=manifest['files'][composer]
     if paired:
         legacy={'core/session_composer.py':'85f16c8e390af51a16a2bc26e6b386306b1603c22098a1cdac5c4b4823fd80e0',
                 'core/wop_firecontrol.py':'acf6e07dba9c612f4df83448780b7128dcdd99f531e49ca4b58a5dec95d1c03d',
                 'Mod/wop.fc.zip':'cebda3f752402a6fc27e11a47e88c26f5f9fbd5f2c787002c76d84f0ec82adb5'}
-        actual={n:sha(read(n)) for n in PAIR}
+        actual={n:sha(plain if n==composer else read(n)) for n in PAIR}
         require(actual in (PAIR,legacy),'当前会话合成器未适配')
         paired=actual==PAIR
     require(sha(read('client/'+LANG))==manifest['core'][LANG],'语言包已变化，不修改提示')
-    return paired
+    return paired,sha(physical)
 
 def menu(raw):
     import wtvromfs as v
@@ -165,7 +170,7 @@ def guard_doc(doc,on):
         require(not entries,'已有其他模组修改菜单语言')
 
 def notice_state(manifest):
-    paired=verify_modules(manifest)
+    paired,identity=verify_modules(manifest)
     import mod_manager as mgr
     snap=snapshot()
     if snap[ZIP] is not None:
@@ -188,8 +193,9 @@ def notice_state(manifest):
     else:
         require(not active,'未找到有效的已加载记录')
     receipt=read('work/groundcrew-wop.fc/installed.json',65536)
-    token=sha(encoded([[k,sha(v)] for k,v in snap.items()]+[sha(encoded(doc)),paired,sha(receipt)]))
-    return active,token,paired
+    token=sha(encoded([[k,sha(v)] for k,v in snap.items()]+[sha(encoded(doc)),paired,sha(receipt),identity]))
+    require(identity==sha(read("core/session_composer.py")),"合成器状态变化，请刷新")
+    return active,token,paired,identity
 
 def restore(old,after,folder):
     # Never overwrite a concurrent change or interfere with a pending native transaction.
@@ -220,7 +226,7 @@ def verify_composition(on):
             '会话菜单内容未生效')
 
 def notice_change(manifest,on,token):
-    current,now,paired=notice_state(manifest)
+    current,now,paired,identity=notice_state(manifest)
     require(now==token and current!=on,'模组或配置已变化，请刷新')
     import mod_manager as mgr
     old=snapshot()
@@ -276,6 +282,7 @@ def notice_change(manifest,on,token):
         (folder/'receipt.json').write_bytes(encoded(dict(build=BUILD,pair=sha(receipt),files={k:[sha(old[k]),sha(after[k])] for k in old})))
         idle()
         require(snapshot()==old and receipt==read('work/groundcrew-wop.fc/installed.json',65536),'备份后配置已更改')
+        require(sha(read('core/session_composer.py'))==identity,'合成器状态变化，请刷新')
         if paired:require(before_pair==bridge.local_files(ROOT),'火控状态已变化，请刷新')
         try:
             done=mgr.manage(ROOT,action,key,apply=True,token=plan['token'])
@@ -286,7 +293,8 @@ def notice_change(manifest,on,token):
                 require(live=={**before_pair,CONFIG:after[CONFIG],REGISTRY:after[REGISTRY]},'火控文件发生变化')
                 bridge.load_install(ROOT,live)
             verify_composition(on)
-            require(notice_state(manifest)[0]==on,'开关状态复核失败')
+            checked=notice_state(manifest)
+            require(checked[0]==on and checked[3]==identity,'开关状态复核失败')
         except Exception as exc:
             try:
                 restore(old,after,folder)

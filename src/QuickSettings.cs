@@ -29,7 +29,7 @@ sealed class QuickSettings
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8
         };
-        using var bundle = new QuickBundle();
+        using var bundle = new QuickBundle(command.Str("op")=="logo"?new():await Fixes.VerifiedOverlay(ctx));
         foreach (string arg in new[] { "-I", "-B", "-X", "utf8", bundle.Script }) start.ArgumentList.Add(arg);
         ctx.Available();
         using var process = Process.Start(start) ?? throw new IOException("无法启动快捷设置工具");
@@ -48,14 +48,14 @@ sealed class QuickSettings
         readonly PrivateStage stage = new();
         readonly List<FileStream> locks = new();
         public string Script => stage.PathFor("quick.py");
-        public QuickBundle()
+        public QuickBundle(Dictionary<string,string> verified)
         {
             try {
                 foreach (string name in new[]{"quick.py","pair.py","layout.py","bridge.py","pins.json"}) {
                     using var src = typeof(QuickSettings).Assembly.GetManifestResourceStream(name=="quick.py"?name:"pair."+name)
                         ?? throw new IOException("缺少快捷设置组件");
                     var f = File.Open(stage.PathFor(name),FileMode.CreateNew,FileAccess.ReadWrite,FileShare.Read);
-                    locks.Add(f);src.CopyTo(f);f.Flush(true);
+                    locks.Add(f);Fixes.StageHelper(name,src,f,verified);f.Flush(true);
                 }
             } catch {Dispose();throw;}
         }
@@ -72,6 +72,7 @@ sealed class QuickSettings
     {
         Require(op is "logo" or "notice", "未知快捷设置");
         ctx.Available();
+        if (op=="notice") await Read(ctx);
         var current = State(op);
         Require(current.HasValue, Error(op) is { Length: > 0 } detail ? detail : "请先重新扫描快捷设置");
         Require(current != on, "设置已变化，请重新扫描");

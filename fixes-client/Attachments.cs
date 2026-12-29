@@ -17,6 +17,10 @@ sealed class Refusal(string code, string? detail = null) : Exception(detail ?? E
         "busy" or "foreign_lock" => "游戏、挂载或其他更新正在占用文件，请关闭游戏并等待操作完成。",
         "recovery_required" => "上次操作中断，请先选择「恢复中断」。",
         "stale_preview" => "状态已变化，请重新预览。",
+        "bridge_changed" => "火控布局已变化。请恢复到操作前的火控布局，再重新检查。",
+        "bridge_layout" => "会话文件不符合已验证的原版或火控布局，已保留现场。",
+        "schema_downgrade" => "不能从新版补丁协议切回旧协议。",
+        "dependency" => "本机依赖文件与所需原件不匹配，请检查本体版本及文件状态。",
         "downgrade" => "已安装更高版本，不能覆盖为旧版。",
         "version_conflict" => "同版本附件与本机安装记录不一致，已停止。",
         "metadata_conflict" => "本机补丁签名材料丢失或损坏，请保留现场。",
@@ -34,7 +38,11 @@ sealed class Refusal(string code, string? detail = null) : Exception(detail ?? E
 
 static class Assets
 {
-    public const string AdapterHash = "81a4ac9ca87c8b59da75a40f5b3bef282c3da7e8bfd0099d75b9f6acf80ad97d";
+    public const string AdapterHash = "7c621566cc4251df8a4cf39d723bb7c1bb0063677d0e6a16417ee2624e38eddf";
+    public const string BridgeHash="dbb21d58b4e66ac1122d83f703468118c0c9dc3cfcd6f91c1440b400b1198eac";
+    public static readonly byte[] Bridge=Read("bridge.json",BridgeHash);
+    public const string PolicyHash = "a50254086c25f7f25472db9809fb9095aefc77861e7621bdbfeae5a3e1b539ac";
+    public static readonly byte[] Policy = Read("targets.lock",PolicyHash);
     public const string RuntimeHash = "861271aa1f034b8e485455f4d0423459f5c3b4a921aa9b26813f373803b3ac61";
     public static readonly byte[] Script = Read("trusted.py", AdapterHash);
     public static readonly string Runtime = Encoding.UTF8.GetString(Read("runtime.lock", RuntimeHash));
@@ -52,6 +60,9 @@ static class Assets
     public static void Verify()
     {
         using var key = Public(Key, ProductionPin);
+        var approved=JsonSerializer.Deserialize<Dictionary<string,string>>(Read("targets.json","5e0d8c7af4f9ff7228322406e72867368060fbdbdc464282dd2cf058db65ca47"))!;
+        if(approved.Count!=Allowed.Count || !approved.All(p=>Allowed.TryGetValue(p.Key,out var src) && p.Value==src.hash))
+            throw new Refusal("internal");
         Read("LICENSE", "bfde1fd94c3b17b89fbbfa6321660c8284f631bf126db1e0a32c897944a842db");
         Read("OPENWT-NOTICE.txt", "3b76d6e6bb4e75b4ed308519687a7d6f8fcc02cbee6779bc2e7629a1f1fd16d2");
     }
@@ -99,7 +110,7 @@ sealed record Attachments(byte[] Raw, byte[] Signature, byte[] Package, Catalog 
             catch { throw new Refusal(dir == null ? "network" : "attachments"); }
         }
         byte[] raw = Get(GroundCrew.Publisher.FixesContract.Index, 65536), sig = Get(GroundCrew.Publisher.FixesContract.Index + ".sig", 1024);
-var meta = VerifyIndex(raw, sig);
+        var meta = VerifyIndex(raw, sig);
         if (dir == null && meta.Version != Target) throw new Refusal("update_tool");
         var package = Get(Zip, 1 << 20);
         try { VerifyPackage(package, meta); }
@@ -151,7 +162,11 @@ var meta = VerifyIndex(raw, sig);
         var journal=Path.Combine(root,"work","release-263.lock");
         if (op=="recover") Reference(journal,"prior","next");
         if (!File.Exists(journal) || op=="recover") Reference(Path.Combine(root,"work",Id,"installed.json"),"catalog");
-        return JsonSerializer.SerializeToUtf8Bytes(new { known, candidate=candidate?.Bundle });
+        using var key=Public(Assets.Key,ProductionPin);
+        return JsonSerializer.SerializeToUtf8Bytes(new {
+            known, candidate=candidate?.Bundle, policy=Assets.Policy, bridge=Assets.Bridge,
+            spki=key.ExportSubjectPublicKeyInfo(), pin=ProductionPin
+        });
     }
 
     public void Describe(JsonObject result)
@@ -163,5 +178,9 @@ var meta = VerifyIndex(raw, sig);
         result["notes"] = Meta.Notes;
         result["verified"] = true;
         result["sha256"] = Meta.Digest;
+        result["schema"] = Meta.Schema;
+        result["minLauncherVersion"] = Meta.Schema==2 ? ToolVersion : "";
+        result["targets"] = JsonSerializer.SerializeToNode(Meta.Targets);
+        result["catalogSha256"] = Hash(Raw);
     }
 }

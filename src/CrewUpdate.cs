@@ -22,7 +22,7 @@ static class CrewUpdate
 #if STATION_ISOLATED
     public static readonly string Key="";
     public static string Home=>Path.Combine(AppContext.BaseDirectory,"isolated-profile");
-    public const string Gate=@"Local\GroundCrew.Station.Isolated.068";
+    public const string Gate=@"Local\GroundCrew.Station.Isolated.069";
     static readonly HttpClient Client=new(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false});
 #elif CATALOG_TEST
     public static readonly string Key="";

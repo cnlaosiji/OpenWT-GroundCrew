@@ -13,7 +13,7 @@ static class Program
             return new() {
                 ["ok"]=true, ["toolVersion"]=ToolVersion, ["buildId"]=Build, ["spkiSha256"]=ProductionPin,
                 ["adapterSha256"]=Assets.AdapterHash, ["runtimeLockSha256"]=Assets.RuntimeHash,
-                ["catalogSha256"]=RawHash, ["packageSha256"]=ZipHash, ["assetsVerified"]=true
+                ["schemas"]=new JsonArray(1,2), ["targetPolicySha256"]=Assets.PolicyHash, ["bridgeSha256"]=Assets.BridgeHash, ["catalogSha256"]=RawHash, ["packageSha256"]=ZipHash, ["assetsVerified"]=true
             };
         if (root != null) Adapter.ValidateRoot(root);
         var data = op is "check" or "preview-install" or "install" ? Attachments.Load(dir) : null;
@@ -62,7 +62,7 @@ static class Program
     static void Menu(string? root)
     {
         Console.WriteLine($"地勤站补丁工具  {ToolVersion}    ·    OpenWT {Game}    ·    Windows x64");
-        Console.WriteLine("请先退出游戏。安装和回退只更新两份指定文件，保留原件备份。");
+        Console.WriteLine("请先退出游戏。安装和回退只更新已验证的目标文件，保留原件备份。");
         while (true) {
             try {
                 if (root == null) {
@@ -111,7 +111,12 @@ static class Program
                     continue;
                 }
                 Console.WriteLine(action == "install" ? "即将备份原件并安装补丁。" : "即将卸载补丁，从本机备份恢复原件。");
-                Console.WriteLine(root + "\n  backend/maps.py\n  core/reactive_gui.py");
+                Console.WriteLine(root);
+                var removed = plan["removedTargets"]!.AsArray().Select(n=>n!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
+                foreach (var target in plan["affectedTargets"]!.AsArray()) {
+                    string path = target!.GetValue<string>();
+                    Console.WriteLine((removed.Contains(path) ? "  恢复原件  " : "  写入补丁  ") + path);
+                }
                 if (Ask("输入 YES 确认，其他输入取消 > ") != "YES") { Console.WriteLine("已取消。"); continue; }
                 Invoke(action,root,dir,plan["token"]!.GetValue<string>());
                 Console.WriteLine(action == "install" ? "安装完成。" : "已回退到原版。");

@@ -9,10 +9,16 @@ internal static partial class FixesTransport
     const string Project = "cnlaosiji/OpenWT-GroundCrew-Updates";
     const string ReleaseList = "https://api.github.com/repos/" + Project + "/releases?per_page=100&page=";
     const string TagPrefix = Station.CumulativeId + "-v";
-    const string AssetsRoot = "https://github.com/" + Project + "/releases/download/" + TagPrefix;
+    const string V2Tag = Station.CumulativeId + "-p2-v";
+    const string AssetsRoot = "https://github.com/" + Project + "/releases/download/";
     const int ListLimit = 4 << 20;
-    internal sealed record Release(string Version, Asset[] Files, byte[]? Catalog = null, byte[]? Signature = null)
+    internal sealed record Release(string Version, Asset[] Files, byte[]? Catalog = null, byte[]? Signature = null, int Schema = 1)
     {
+        public string[] Targets { get; init; } = [];
+        public string[] Includes { get; init; } = [];
+        public string Minimum { get; init; } = "";
+        public string Notes { get; init; } = "";
+        public string ModeHash { get; init; } = "";
         public int Total => Catalog == null ? Files.Sum(f => f.Length) : Files[2].Length;
     }
     internal static bool ValidVersion(string value) => value.Length <= 17 &&
@@ -23,13 +29,14 @@ internal static partial class FixesTransport
         Require(ValidVersion(a) && ValidVersion(b), "补丁版本无效");
         return System.Version.Parse(a).CompareTo(System.Version.Parse(b));
     }
-    internal static string AssetUrl(string version, string name)
+    internal static string AssetUrl(string version, string name, int schema = 1)
     {
         Require(ValidVersion(version) && Files.Any(x => x.Name == name), "补丁附件地址无效");
-        return AssetsRoot + version + "/" + name;
+        Require(schema == 1 || schema == 2 && Compare(version, "0.1.3") >= 0, "补丁协议与版本不一致");
+        return AssetsRoot + (schema == 2 ? V2Tag : TagPrefix) + version + "/" + name;
     }
 
-    static Release ParseRelease(JsonObject item, string version)
+    static Release ParseRelease(JsonObject item, string version, int schema)
     {
         Require(item["assets"] is JsonArray { Count: > 0 and <= 128 }, "发行附件列表异常");
         var assets = new List<Asset>();
@@ -39,7 +46,7 @@ internal static partial class FixesTransport
             Require(matches.Length == 1, "补丁附件缺失或重复");
             var a = matches[0];
             Require(a.Str("name") == expected.Name && a.Str("state") == "uploaded" &&
-                a.Str("browser_download_url") == AssetUrl(version, expected.Name), "补丁附件来源异常");
+                a.Str("browser_download_url") == AssetUrl(version, expected.Name, schema), "补丁附件来源异常");
             var length = a["size"]!.GetValue<int>();
             Limit(expected.Name, length);
             string? hash = null;
@@ -56,7 +63,7 @@ internal static partial class FixesTransport
             }
             assets.Add(new(expected.Name, expected.Label, length, hash));
         }
-        return new(version, assets.ToArray());
+        return new(version, assets.ToArray(), Schema: schema);
     }
     internal static void Limit(string name, long size)
     {
@@ -76,6 +83,7 @@ internal static partial class FixesTransport
         using var own = transport == null ? new HttpClient(Handler()) { Timeout = Timeout.InfiniteTimeSpan } : null;
         var client = transport ?? own!;
         string? best = null;
+        int selectedSchema = 0;
         JsonObject? latest = null;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         try
@@ -102,13 +110,15 @@ internal static partial class FixesTransport
                     if (row is not JsonObject entry || entry["draft"]?.GetValue<bool>() != false ||
                         entry["prerelease"]?.GetValue<bool>() != false) continue;
                     var tag = entry.Str("tag_name");
-                    if (!tag.StartsWith(TagPrefix, StringComparison.Ordinal)) continue;
-                    var version = tag[TagPrefix.Length..];
+                    int schema = tag.StartsWith(V2Tag, StringComparison.Ordinal) ? 2 : 1;
+                    string prefix = schema == 2 ? V2Tag : TagPrefix;
+                    if (!tag.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                    var version = tag[prefix.Length..];
                     if (!ValidVersion(version)) continue;
                     Require(seen.Add(version), "发行标签重复，请重新检查");
-                    if (best == null || Compare(version, best) > 0) { best = version; latest = entry; }
+                    if (best == null || Compare(version, best) > 0) { best = version; latest = entry; selectedSchema = schema; }
                 }
-                if (list.Count < 100) return latest == null ? null : ParseRelease(latest, best!);
+                if (list.Count < 100) return latest == null ? null : ParseRelease(latest, best!, selectedSchema);
             }
             throw new IOException("发行列表过长，无法确定最新补丁。");
         }

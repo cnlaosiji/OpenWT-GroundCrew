@@ -128,14 +128,14 @@ internal static partial class FixesTransport
             @"\Ahttps://(?:release-assets|objects)\.githubusercontent\.com(?::443)?/[^#\\\s]+\z",
             RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
-    static async Task<byte[]> Download(HttpClient client, string version, Asset file, string proxy, Meter meter, CancellationToken ct)
+    static async Task<byte[]> Download(HttpClient client, string version, Asset file, string proxy, Meter meter, CancellationToken ct, int schema)
     {
-        var uri = new Uri((proxy == "" ? "" : proxy + "/") + AssetUrl(version, file.Name));
+        var uri = new Uri((proxy == "" ? "" : proxy + "/") + AssetUrl(version, file.Name, schema));
         meter.Update(ct, "正在请求" + file.Label);
         for (int i = 0; i < 5; i++)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-            request.Headers.UserAgent.ParseAdd("OpenWT-GroundCrew/"+CrewUpdate.Current);
+            request.Headers.UserAgent.ParseAdd("OpenWT-GroundCrew/" + CrewUpdate.Current);
             request.Headers.CacheControl = new() { NoCache = true };
             using var res = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             if ((int)res.StatusCode is 301 or 302 or 303 or 307 or 308)
@@ -193,9 +193,9 @@ internal static partial class FixesTransport
             using var client = new HttpClient(create()) { Timeout = Timeout.InfiniteTimeSpan };
             meter.Update(ct);
             var parts = new byte[Files.Length][];
-            if(release.Catalog!=null){parts[0]=release.Catalog;parts[1]=release.Signature!;}
-            for (int i = release.Catalog==null?0:2; i < Files.Length; i++)
-                parts[i] = await Download(client, release.Version, release.Files[i], proxy, meter, ct).ConfigureAwait(false);
+            if (release.Catalog != null) { parts[0] = release.Catalog; parts[1] = release.Signature!; }
+            for (int i = release.Catalog == null ? 0 : 2; i < Files.Length; i++)
+                parts[i] = await Download(client, release.Version, release.Files[i], proxy, meter, ct, release.Schema).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             return parts;
         }

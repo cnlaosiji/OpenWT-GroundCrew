@@ -6,7 +6,8 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from layout import (ADAPTER, BUILD, COMP, CONFIG, GAME, GUI, HELP, HERE, MOD, OWNER,
-                    PATHS, PKG, REG, STOCK, VERSION, composer, encoded, helper, need, sha)
+                    PATHS, PKG, REG, STOCK, VERSION, composer, encoded, helper, need, sha,
+                    bridge_state, logical_hash, split_composer, apply_bridge)
 
 PIN=json.loads((HERE/'pins.json').read_bytes())
 STORE='work/groundcrew-wop.fc'
@@ -46,12 +47,28 @@ def atomic(p,b):
             fh.close();tmp.unlink(missing_ok=True);raise
     try:os.replace(tmp,p)
     finally:tmp.unlink(missing_ok=True)
-def local_files(root):return {n:read(root/n) for n in LIVE}
+def local_files(root):
+    result={n:read(root/n) for n in LIVE}
+    if result[COMP] is not None:
+        need((root/COMP).stat().st_nlink==1,'合成器文件存在硬链接')
+    return result
 def idle(root):
     for n in BLOCKERS:need(not os.path.lexists(root/n),'仍有会话或未结束的事务 '+n)
     need(not os.path.lexists(root/'Mod/wop.fc'),'同名目录冲突')
 def same_root(recorded,root):
     return isinstance(recorded,str) and Path(recorded).is_absolute() and Path(recorded)==root
+
+_VERIFIED_MODE='@VERIFIED_MODE_GUI@'
+_MODE_CATALOG='@VERIFIED_MODE_CATALOG@'
+def mode_proof():
+    if not re.fullmatch(r'[0-9a-f]{64}',_VERIFIED_MODE):return {}
+    need(re.fullmatch(r'[0-9a-f]{64}',_MODE_CATALOG),'界面组件缺少签名依据')
+    return {'modeProof':dict(hash=_VERIFIED_MODE,catalog=_MODE_CATALOG)}
+
+def verify_mode(root):
+    path=check_path(root/'core/mode_gui.py')
+    expected=mode_proof().get('modeProof',{}).get('hash',PIN['stock']['core/mode_gui.py'])
+    need(path.stat().st_nlink==1 and digest(read(path))==expected,'界面组件发生变化，请保留现场')
 
 def host(root):
     need(Path(sys.executable).resolve()==root/'runtime/python/python.exe' and sys.flags.dont_write_bytecode,
@@ -65,6 +82,9 @@ def host(root):
         if manifest.startswith('manifests/client'):
             need(meta.get('openwtVersion')=='1.0.2' and meta.get('clientBuild')=='2.63.0.32','客户端版本不匹配')
     for name,d in PIN['stock'].items():
+        if name=='core/mode_gui.py':
+            verify_mode(root)
+            continue
         p=check_path(root/name)
         with p.open('rb') as f:need(hashlib.file_digest(f,'sha256').hexdigest()==d,'上游文件变化 '+name)
     need(PIN['version']==VERSION and PIN['buildId']==BUILD,'工具版本不匹配')
@@ -114,7 +134,7 @@ def replay(root,data,code,policy):
         ns['apply_pair'](table,doc,group)
         need(all(sha(table[k.encode()])==v['after'] for k,v in data[group].items()),'合成校验失败')
 def classify(d):
-    sig=tuple(d[n] for n in (COMP,HELP,PKG))
+    sig=logical_hash(d[COMP]),d[HELP],d[PKG]
     legacy=PIN['legacy']
     if sig==(STOCK,None,None):return 'clean'
     if sig==(STOCK,None,PIN['artifacts'][MOD]):return 'native-only'
@@ -155,7 +175,8 @@ def plan(root,folder):
     before=local_files(root)
     kind=classify(hashes(before))
     pkg,code,data,policy=package(folder)
-    raw=stock_composer(before[COMP],kind)
+    plain,bridged=split_composer(before[COMP])
+    raw=stock_composer(plain,kind)
     replay(root,data,code,policy)
     cfg=mgr.loader.config(root)
     enabled=cfg['enabled'].get(OWNER,True)
@@ -184,6 +205,7 @@ def plan(root,folder):
     updated=dict(before)
     updated.update({COMP:composer(raw),HELP:code,PKG:pkg,CONFIG:encoded(cfg),REG:encoded(doc)})
     need(sha(updated[COMP])==PIN['composer'],'合成器结果不匹配')
+    updated[COMP]=apply_bridge(updated[COMP],bridged)
     return before,updated,kind,enabled
 
 
@@ -285,11 +307,21 @@ def load_install(root,before):
     intent=json.loads(manifest or b'{}')
     need(manifest==encoded(intent) and ('notice' not in intent or intent['notice'] is None or intent['notice']==notice_hash(root)),
          '火控安装证据或原提示包发生变化')
-    need({k:v for k,v in intent.items() if k!='notice'}==dict(owner='groundcrew/wop.fc',root=record['root'],build=BUILD,
+    stamp={'modeProof':record['modeProof']} if 'modeProof' in record else {}
+    need({k:v for k,v in intent.items() if k!='notice'}==dict(**stamp,owner='groundcrew/wop.fc',root=record['root'],build=BUILD,
         version=VERSION,id=record['id'],operation='install',before=record['before'],
         after={**original,RECEIPT:sha(before[RECEIPT])}),'火控原始事务记录不匹配')
     saved=load_backup(root,record['id'],record['before'])
     need(classify(record['before']) in ('clean','native-only','upgrade-1.3.0') and saved[RECEIPT] is None,'非法初始状态')
+    # Check the physical receipt, intent and backups first. Only a complete
+    # reviewed bridge may differ since that transaction. Never rewrite history.
+    need(classify(original)=='paired','原始火控安装结果异常')
+    prior,was_bridged=split_composer(saved[COMP])
+    need(bridge_state(original[COMP])[1]==was_bridged,'历史桥接状态不一致')
+    current,is_bridged=split_composer(before[COMP])
+    need(sha(current)==logical_hash(original[COMP]),'当前合成器与安装回执不符')
+    saved={**saved,COMP:apply_bridge(prior,is_bridged)}
+    original={**original,COMP:sha(apply_bridge(current,is_bridged))}
     actual=hashes(before)
     actual.pop(RECEIPT)
     if original==actual:return saved
@@ -338,10 +370,14 @@ def recover(root):
     folder=tid_dir(root,rec['id'])
     need(read(folder/'intent.json')==marker,'恢复记录不匹配')
     need('notice' not in rec or rec['notice']==notice_hash(root),'提示模组已变化，保留恢复现场')
+    need({k:rec[k] for k in ['modeProof'] if k in rec}==mode_proof(),'中断时的界面组件不匹配')
+    verify_mode(root)
     old=load_backup(root,rec['id'],rec['before'])
     need(set(rec['after'])==set(LIVE),'无效事务文件')
     classify(rec['after'])
+    need(bridge_state(rec['before'][COMP])[1]==bridge_state(rec['after'][COMP])[1],'事务桥接状态不一致')
     now=local_files(root)
+    need(split_composer(now[COMP])[1]==split_composer(old[COMP])[1],'恢复时桥接状态变化')
     for n in LIVE:
         need(digest(now[n]) in (rec['before'][n],rec['after'][n]),'事务中检测到第三方更改 '+n)
     for n in reversed(LIVE):
@@ -356,14 +392,15 @@ def transaction(root,op,before,after,fault=None,notice=None):
     # The same marker blocks OpenWT launch and native mod actions after a power loss.
     idle(root)
     need(notice_hash(root)==notice,'提示模组已变化，请重新预检')
+    need(split_composer(before[COMP])[1]==split_composer(after[COMP])[1],'火控操作不能改变桥接状态')
     tid=uuid.uuid4().hex
     folder=tid_dir(root,tid)
     if op=='install':
-        record=dict(id=tid,version=VERSION,buildId=BUILD,root=str(root),before=hashes(before),
+        record=dict(**mode_proof(),id=tid,version=VERSION,buildId=BUILD,root=str(root),before=hashes(before),
                     installed=hashes({n:after[n] for n in PATHS}))
         after[RECEIPT]=encoded(record)
     backup(root,before,tid)
-    marker=encoded(dict(owner='groundcrew/wop.fc',root=str(root),build=BUILD,version=VERSION,id=tid,
+    marker=encoded(dict(**mode_proof(),owner='groundcrew/wop.fc',root=str(root),build=BUILD,version=VERSION,id=tid,
                         operation=op,before=hashes(before),after=hashes(after),notice=notice))
     atomic(folder/'intent.json',marker)
     need(local_files(root)==before,'备份时文件变化')
@@ -371,12 +408,14 @@ def transaction(root,op,before,after,fault=None,notice=None):
     os.link(folder/'intent.json',root/LOCK)
     try:
         idle(root)
+        verify_mode(root)
         need(local_files(root)==before,'上锁后文件变化')
         for n in LIVE:
             if after[n]==before[n]:continue
             need(read(root/n)==before[n],'写入时文件变化 '+n)
             atomic(root/n,after[n])
             if fault:fault(n)
+        verify_mode(root)
         need(local_files(root)==after,'提交校验失败')
         if op=='install':
             # Regenerate the native registry from the on-disk package, not the download path.
@@ -419,7 +458,7 @@ def action(root,folder,op,token=None,fault=None):
             before,after,kind,enabled=plan(root,folder)
             opName='install'
         need(notice_hash(root)==notice,'提示包已变化')
-        plan_id=sha(encoded([opName,str(root),PIN,hashes(before),hashes(after),notice]))
+        plan_id=sha(encoded([opName,str(root),PIN,hashes(before),hashes(after),notice,mode_proof()]))
         report=dict(operation=opName,buildId=BUILD,version=VERSION,baseline=kind,
                     installed=bool(after[PKG]),paired=opName=='install',canRollback=opName=='install',
                     enabled=enabled,changed=[n for n in PATHS if before[n]!=after[n]],token=plan_id)
@@ -450,6 +489,8 @@ def finish(out,state,message,*,error=False,**extra):
 def load_local(root,out):
     raw=local_files(root)
     sig=hashes(raw)
+    body,_=split_composer(raw[COMP])
+    sig[COMP]=sha(body)
     out['installed']=raw[PKG] is not None
     if out['installed']:
         try:

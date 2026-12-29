@@ -190,6 +190,8 @@ sealed partial class Shell
         if (c.Action == "owCheck")
         {
             Progress("检查 OpenWT 环境与模组");
+            ctx.Available();
+            if(Fixes.Supported(ctx))await ctx.Fixes.Refresh(ctx,true);
             var report = await ctx.Preflight();
             await Ask("环境检查通过", report, []); return null;
         }
