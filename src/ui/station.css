@@ -1,0 +1,115 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+.ow nav button {
+  height: clamp(46px, 6.6vh, 76px);
+}
+.ow .quick {
+  gap: 0.38em;
+  padding: 0.65em 1em;
+}
+.quick-offline {
+  border-top: 1px solid #48586777;
+  margin-top: 0.18em;
+  padding-top: 0.2em;
+}
+.station-switch {
+  background: #2b3b4b;
+  border: 1px solid #6d829466;
+  border-radius: 4px;
+  min-width: 3.5em;
+  padding: 0.12em 0.48em;
+}
+.station-switch.set {
+  color: #bcf9cc;
+  background: #28543d;
+}
+.slot-picker,
+.vehicle-search,
+.station-actions,
+.unit-item,
+.limited {
+  display: flex;
+  gap: 0.85em;
+  align-items: center;
+}
+.slot-picker {
+  padding: 0.82em 1.1em;
+  border-bottom: 1px solid #65789144;
+  flex-wrap: wrap;
+}
+.slot-picker select,
+.vehicle-search input,
+.unit-item span:nth-child(2),
+.limited div {
+  flex: 1;
+  min-width: 0;
+}
+.ow .station-tabs {
+  gap: 1em;
+}
+.station-body p,
+.station-body small {
+  font-size: 0.92em;
+  display: block;
+  color: #acbdce;
+  margin: 0.6em 0;
+  line-height: 1.5;
+}
+.ow .station-body .row {
+  padding: 0.63em 1em;
+}
+.ow .station-body input[type='number'] {
+  width: 7em;
+}
+.ow .station-body {
+  padding: 1em;
+  overflow: auto;
+}
+.station-actions {
+  position: sticky;
+  bottom: 0;
+  padding: 0.7em;
+  background: #111c27;
+  z-index: 1;
+}
+.unit-item {
+  padding: 0.6em 0.4em;
+  border-bottom: 1px solid #697e9033;
+}
+.unit-item small,
+.limited small {
+  margin: 0.18em 0 0;
+}
+.limited {
+  padding: 0.9em 1em;
+  border: 1px solid #c78d5855;
+  border-left: 4px solid #d09758;
+  background: #352921;
+  margin-top: 1em;
+  color: #ffdeb0;
+}
+.ow .quick-offline .row {
+  padding: 0.2em 0;
+}
+.ow aside article.patch:has(.quick-offline) {
+  flex: 1.64;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.ow aside article:has(.quick-offline) .quick {
+  gap: 0.25em;
+  padding: 0.45em 1em;
+}
+.ow aside article:has(.quick-offline) .head {
+  min-height: 34px;
+}
+.ow aside article:has(.quick-offline) .apply {
+  flex-shrink: 0;
+  min-height: 32px;
+  margin: 0.2em 1em 0.6em;
+}
+.ow aside article:has(.quick-offline) select {
+  padding: 0.3em 0.45em;
+}
+.ow aside article:has(.quick-offline) .quality button {
+  padding: 0.34em;
+}

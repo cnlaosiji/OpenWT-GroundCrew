@@ -1,0 +1,9 @@
+ZstdSharp.Port 0.8.7
+Copyright Oleg Stepanischev 2026 (NuGet package metadata)
+Package: https://www.nuget.org/packages/ZstdSharp.Port/0.8.7
+Source: https://github.com/oleg-st/ZstdSharp/tree/0ee6121aaa173b42e68d3c6c8816a68e910e0557
+MIT: https://github.com/oleg-st/ZstdSharp/blob/0ee6121aaa173b42e68d3c6c8816a68e910e0557/LICENSE
+Based on Zstandard 1.5.7. Upstream BSD license and copyright are included separately.
+https://github.com/facebook/zstd/blob/v1.5.7/LICENSE
+NuGet SHA-256 5acb834d93afdd382213c355fd35db29130706c64a81607c88374a2abf4ebc0a
+lib/net9.0/ZstdSharp.dll SHA-256 177f541b9bba3cfe89d3fe9565ea9f78285ef8499d689dcfd5de0018b6fa43e5

@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: GPL-3.0-only
+const crewLabel = (s) =>
+  ({
+    checking: '检查中…',
+    loading: '下载中',
+    paused: '已暂停',
+    retry: '下载中断',
+    ready: '可安装',
+    available: '有新版本',
+    arming: '准备退出',
+  })[s.phase] || '地勤站更新';
+const crewPct = (s) => Math.min(100, Math.floor((100 * s.received) / (s.available?.size || 1)));
+function crewTools(settings) {
+  const s = data.crew;
+  return (
+    btn(
+      ic('down') + '<span>' + crewLabel(s) + (s.phase === 'loading' ? ' ' + crewPct(s) + '%' : '') + '</span>',
+      'crew',
+      'crew-mini',
+    ) +
+    btn(
+      ic('report') + '<span>反馈问题</span>',
+      'report-launcher',
+      'crew-mini feedback-entry',
+      'aria-label="反馈问题" title="反馈问题"',
+    ) +
+    icon('settings', settings, '启动器设置') +
+    icon('info', 'crew', '关于 OpenWT 地勤站')
+  );
+}
+function proxyPanel(s, locked) {
+  const current = s.downloadProxy || '';
+  return (
+    '<details class="gc-proxy"><summary>GitHub 下载加速<span>' +
+    esc(current || 'GitHub 直连') +
+    '</span></summary>' +
+    '<div class="gc-proxy-controls"><input id="gc-proxy-url" type="url" spellcheck="false" autocomplete="off" aria-label="HTTPS 加速站根地址" placeholder="https://proxy.example.org" ' +
+    off(locked) +
+    '>' +
+    btn('保存', 'gc-proxy-save', 'btn', off(true)) +
+    btn('恢复直连', 'gc-proxy-direct', 'btn', off(locked || !current)) +
+    '</div>' +
+    '<small>仅用于公开更新附件。第三方可见你的 IP 和公开文件地址。</small>' +
+    '<small>只保存可信的 gh-proxy 根地址。游戏补丁需另行选择线路。</small>' +
+    '<small class="gc-proxy-result" role="status"></small></details>'
+  );
+}
+function proxyStatus(text, error = false) {
+  const status = dlg.querySelector('.gc-proxy-result');
+  if (!status) return;
+  status.classList.toggle('gc-error', error);
+  status.textContent = text;
+}
+let mirrorCounter = 0,
+  mirrorView = null;
+paths.cloud = 'M7 18H6a4 4 0 0 1-1-7.87 7 7 0 0 1 13.46-1.71A5 5 0 0 1 18 18h-1M12 11v10m-4-4 4 4 4-4';
+function leaveMirror() {
+  if (!mirrorView) return;
+  const id = mirrorView.id;
+  mirrorView = null;
+  bridge.postMessage({ action: 'gc-mirror-close', id });
+}
+function drawMirror() {
+  const box = dlg.querySelector('.gc-mirror');
+  if (!box || !mirrorView) return;
+  const m = mirrorView;
+  const fetching = m.state === 'loading';
+  const ready = m.state === 'ready';
+  const options = m.state === 'options';
+  const wait = m.wait;
+  const status = options ? m.host : fetching ? '正在获取…' : m.message || '';
+  box.innerHTML =
+    '<div class="gc-mirror-label">' +
+    ic('cloud') +
+    '<div><b>网盘下载</b>' +
+    (ready ? '' : '<small>夸克网盘</small>') +
+    '</div></div>' +
+    (status
+      ? '<span class="gc-mirror-state' +
+        (m.state === 'error' ? ' gc-error' : '') +
+        '" role="status">' +
+        esc(status) +
+        '</span>'
+      : '') +
+    '<div class="gc-mirror-actions">' +
+    (options
+      ? action('打开网盘', 'gc-mirror-open', wait, 'btn gc-cloud') +
+        action('复制链接', 'gc-mirror-copy', wait) +
+        action('返回', 'gc-mirror-back', wait, 'gc-link')
+      : (ready ? action('夸克网盘 ' + ic('right'), 'gc-mirror-details', wait, 'btn gc-cloud') : '') +
+        action(ic('refresh') + '重新获取', 'gc-mirror-fetch', fetching || wait, 'btn gc-refetch')) +
+    '</div>';
+}
+function fetchMirror() {
+  leaveMirror();
+  if (!dlg.open || !dlg.querySelector('.gc-mirror')) return;
+  const id = String(++mirrorCounter);
+  mirrorView = { id, state: 'loading', wait: false };
+  drawMirror();
+  bridge.postMessage({ action: 'gc-mirror-fetch', id });
+}
+function mirrorReply(d) {
+  if (!mirrorView || d.id !== mirrorView.id || !dlg.open || !dlg.querySelector('.gc-mirror')) return;
+  if (!['ready', 'options', 'error'].includes(d.state)) return;
+  mirrorView = { id: d.id, state: d.state, key: d.key, host: d.host, message: d.message, wait: false };
+  drawMirror();
+}
+function mirrorClick(k) {
+  const m = mirrorView;
+  if (!m || !dlg.open || m.wait || !dlg.querySelector('.gc-mirror')) return;
+  if (k === 'gc-mirror-fetch') {
+    if (m.state !== 'loading') fetchMirror();
+    return;
+  }
+  if (
+    !m.key ||
+    !(m.state === 'ready'
+      ? k === 'gc-mirror-details'
+      : m.state === 'options' && ['gc-mirror-open', 'gc-mirror-copy', 'gc-mirror-back'].includes(k))
+  )
+    return;
+  m.wait = true;
+  drawMirror();
+  bridge.postMessage({ action: k, id: m.id, value: m.key });
+}
+dlg.addEventListener('close', () => {
+  if (!dlg.open) leaveMirror();
+});
+new MutationObserver(() => {
+  if (mirrorView && !dlg.querySelector('.gc-mirror')) leaveMirror();
+}).observe(dlg, { childList: true });
+
+function crewOpen(resetProxy = false) {
+  const prior = dlg.open ? dlg.querySelector('.gc-proxy') : null;
+  const draft = prior?.querySelector('input')?.value;
+  const keepExpanded = prior?.open,
+    scroll = dlg.scrollTop;
+
+  const s = data.crew,
+    a = s.available,
+    locked = ['arming', 'checking', 'loading'].includes(s.phase),
+    note = {
+      idle: s.bound ? '可手动检查新版本' : '当前构建未绑定发行公钥，在线更新已锁定。',
+      current: '已是最新版本',
+      error: '检查未完成',
+      available: '发现新版本',
+      ready: '文件校验通过',
+      arming: '正在准备备份',
+      paused: '已暂停',
+      retry: '下载中断',
+      checking: '正在验证发行清单…',
+      loading: '正在后台下载',
+    }[s.phase],
+    download = ['loading', 'paused', 'retry', 'ready'].includes(s.phase),
+    bytes = (n) => (n / 1048576).toFixed(1) + ' MB',
+    mode = {
+      available: ['下载更新', 'gc-download'],
+      paused: ['继续下载', 'gc-download'],
+      retry: ['重试下载', 'gc-download'],
+      loading: ['暂停', 'gc-pause'],
+      ready: ['退出并更新', 'gc-ask'],
+    }[s.phase];
+  pop(
+    '关于与更新',
+    '<section class="crew"><div class="gc-head"><img alt="" src="' +
+      art.groundcrew +
+      '"><div><b>OpenWT 地勤站</b><small>OpenWT GroundCrew　/　独立维护的第三方社区项目</small></div><strong>v' +
+      esc(s.current) +
+      '</strong></div>' +
+      '<div class="gc-options"><span>更新通道</span><div>' +
+      '<strong>稳定版</strong>' +
+      '</div><label><input type="checkbox" data-action="gc-auto" ' +
+      (s.auto ? 'checked ' : '') +
+      off(locked) +
+      '> 启动时检查</label></div>' +
+      '<label class="gc-download"><input type="checkbox" data-action="gc-autodownload" ' +
+      (s.bound && s.auto && s.autoDownload ? 'checked ' : '') +
+      off(locked || !s.bound || !s.auto) +
+      '> 自动后台下载新版本<small>仅在启动检查时下载，安装仍需确认退出</small></label>' +
+      '<section class="gc-mirror" aria-label="网盘下载"></section>' +
+      proxyPanel(s, locked) +
+      '<div class="gc-status">' +
+      ic(s.bound ? 'shield' : 'info') +
+      '<div><b>' +
+      esc(note) +
+      (a ? '　v' + esc(a.version) : '') +
+      '</b>' +
+      (a ? '<small>已验证发行签名　·　' + bytes(a.size) + '</small>' : '') +
+      (!s.bound ? '<small>可继续离线启动、管理模组和导入游戏差分包。</small>' : '') +
+      (download
+        ? '<div class="track"><div style="width:' +
+          crewPct(s) +
+          '%"></div></div><small>' +
+          bytes(s.received) +
+          ' / ' +
+          bytes(a.size) +
+          '　' +
+          crewPct(s) +
+          '%</small>'
+        : '') +
+      (s.description ? '<small class="gc-error">' + esc(s.description) + '</small>' : '') +
+      (a ? '<div class="gc-notes">' + esc(a.notes || '本次发行未附说明。') + '</div>' : '') +
+      '</div></div>' +
+      (s.history ? '<small>' + esc(s.history) + '</small>' : '') +
+      '<small>仅更新启动器。游戏差分与模组请在对应页面管理。</small>' +
+      '<small class="gc-repo">cnlaosiji / OpenWT-GroundCrew ' +
+      btn('复制项目链接', 'gc-link', 'gc-link') +
+      btn('反馈问题', 'report-launcher', 'gc-link') +
+      '</small><small>Noto Sans SC (OFL 1.1)</small>' +
+      (data.open
+        ? '<small>OpenWT Contributors · MIT　/　openwt-v3　' + esc(data.open.buildId) + '</small>'
+        : '<small>兼容 WOP 0.9.5、0.9.5+ 和 OpenWT v3</small>') +
+      '</section>',
+    (mode
+      ? btn(mode[0], mode[1], 'btn red')
+      : btn('检查更新', 'gc-check', 'btn red', off(locked || !s.bound))) +
+      btn(s.phase === 'loading' ? '后台下载' : '关闭', 'close', 'btn', off(s.phase === 'arming')),
+  );
+  const panel = dlg.querySelector('.gc-proxy');
+  panel.open = !!keepExpanded;
+  const input = panel.querySelector('input');
+  const saved = s.downloadProxy || '';
+  input.value = resetProxy || draft == null ? saved : draft;
+  const update = () => {
+    const changed = input.value.trim() !== saved;
+    panel.querySelector('[data-action="gc-proxy-save"]').disabled = locked || !changed || !input.value.trim();
+    proxyStatus(changed ? '未保存' : '');
+  };
+  input.oninput = update;
+  update();
+  if (prior) dlg.scrollTop = scroll;
+  if (!prior || !mirrorView) fetchMirror();
+  else drawMirror();
+}
+function proxyReply(reply) {
+  data.crew = reply.crew;
+  if (!dlg.open || !dlg.querySelector('.gc-proxy')) return;
+  crewOpen(!reply.error);
+  proxyStatus(
+    reply.error || (reply.crew.downloadProxy ? '已保存，下次下载使用加速站。' : '已恢复 GitHub 直连。'),
+    !!reply.error,
+  );
+}
+function updateCrew(s) {
+  data.crew = s;
+  $('#tools').innerHTML = crewTools(data.open ? 'owPrefs' : data.state ? 'settings' : 'folder');
+  if (dlg.open && (dlg.querySelector('.crew') || dlg.querySelector('.gc-confirm'))) crewOpen();
+}
+function crewClick(k) {
+  if (k.startsWith('gc-mirror-')) {
+    mirrorClick(k);
+    return true;
+  }
+  if (k === 'gc-check' && dlg.open && dlg.querySelector('.gc-mirror')) fetchMirror();
+  if (k === 'close' || k === 'gc-ask') leaveMirror();
+  if (k === 'crew') {
+    crewOpen();
+    return true;
+  }
+  if (!k.startsWith('gc-')) return false;
+  if (k === 'gc-proxy-save' || k === 'gc-proxy-direct') {
+    const box = dlg.querySelector('.gc-proxy');
+    const button = box?.querySelector('[data-action="' + k + '"]');
+    if (!dlg.open || !button || button.disabled || busy) return true;
+    const value = k === 'gc-proxy-direct' ? '' : box.querySelector('input').value.trim();
+    box.querySelectorAll('input,button').forEach((el) => (el.disabled = true));
+    proxyStatus('正在保存…');
+    post(k, { value });
+    return true;
+  }
+  if (k === 'gc-ask') {
+    pop(
+      '退出并更新地勤站',
+      '<div class="gc-confirm">将从 v' +
+        esc(data.crew.current) +
+        ' 更新到 v' +
+        esc(data.crew.available.version) +
+        '。<br>地勤站将退出，在同目录保留旧版备份并检查新版界面。检查失败时自动恢复。更新后请重新打开地勤站。<br>保留现有配置，游戏和模组不变。</div>',
+      btn('确认退出并更新', 'gc-install', 'btn red') + btn('返回', 'crew'),
+    );
+    return true;
+  }
+  if (k === 'gc-autodownload') post(k, { on: !data.crew.autoDownload });
+  else if (k === 'gc-auto') post(k, { on: !data.crew.auto });
+  else post(k);
+  return true;
+}

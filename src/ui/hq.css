@@ -1,0 +1,211 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+.game-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 0.6em;
+  padding: 0 var(--pad);
+  border-bottom: 1px solid var(--edge);
+  flex: none;
+  background: #0a131c80;
+}
+.game-tabs button {
+  padding: 0.8em 1.35em;
+  color: #b9c6d6;
+  font-size: 1.04em;
+  border-bottom: 3px solid transparent;
+}
+.game-tabs .chosen,
+.game-tabs button:hover {
+  color: white;
+  background: linear-gradient(transparent, #39465a45);
+  border-bottom-color: #e4534d;
+}
+.game-tabs .chosen {
+  font-weight: 650;
+}
+.hq-view {
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 0 var(--pad) var(--pad);
+  flex: 1;
+  min-height: 0;
+}
+.hq-summary,
+.hq-file {
+  display: flex;
+  align-items: center;
+  gap: 0.65em;
+  color: #bacbdc;
+}
+.hq-summary {
+  height: clamp(40px, 6vh, 68px);
+  font-size: 0.94em;
+}
+.hq-summary b,
+.hq-link,
+.hq-warning,
+#draft-mark {
+  color: #ecc384;
+}
+.hq-file {
+  min-width: 0;
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.hq-file svg {
+  vertical-align: middle;
+  margin-right: 0.5em;
+}
+.hq-link,
+.hq-free {
+  white-space: nowrap;
+}
+.hq-free {
+  margin-left: auto;
+}
+.hq-summary {
+  overflow: hidden;
+}
+.hq-grid {
+  background: #0f1924c9;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.hq-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7em 6.7em 6.7em 4.5em;
+  align-items: center;
+  min-height: clamp(44px, 7vh, 82px);
+  padding: 0 1em;
+  gap: 0.22em;
+  border-top: 1px solid var(--line);
+  text-align: right;
+}
+.hq-name,
+.hq-head span:first-child {
+  text-align: left;
+}
+.hq-name {
+  display: flex;
+  align-items: center;
+  gap: 0.65em;
+  font-weight: 600;
+}
+.hq-name b {
+  border: 1px solid #6a809488;
+  border-radius: 4px;
+  padding: 0.12em 0.42em;
+  color: #cedaec;
+  background: #34465a80;
+  font-size: 0.88em;
+}
+.hq-row > :nth-child(2) {
+  text-align: center;
+}
+.hq-row > div {
+  display: flex;
+  justify-content: end;
+  gap: 0.38em;
+}
+.hq-row .btn,
+.hq-summary .btn {
+  padding: 0.38em 0.72em;
+  font-size: 0.92em;
+}
+.hq-head {
+  color: #acbfd2;
+  background: linear-gradient(#35445377, #26374766);
+  min-height: clamp(32px, 5vh, 58px);
+  border: 0;
+}
+.hq-head > span:last-child {
+  padding-right: 0;
+}
+.hq-state {
+  padding: 0.17em 0.56em;
+  border-radius: 4px;
+  color: #a9b9c9;
+  background: #63748928;
+  font-size: 0.9em;
+}
+.hq-state.installed {
+  color: #93dbac;
+  background: #3ba86e26;
+}
+.hq-state.partial {
+  color: #f5c281;
+  background: #da902225;
+}
+.hq-state.conflict {
+  color: #ff9f9d;
+  background: #d95a4b25;
+}
+.hq-child {
+  min-height: clamp(29px, 4.65vh, 57px);
+  background: #090f1680;
+  color: #adbed0;
+}
+.hq-child .hq-name {
+  font-size: 0.93em;
+  font-weight: 400;
+  padding-left: 1.06em;
+}
+.hq-child .hq-name:before {
+  content: '';
+  width: 1.02em;
+  height: 0.6em;
+  border-left: 1px solid #667887;
+  border-bottom: 1px solid #667887;
+  margin-top: -0.42em;
+}
+.hq-child .hq-state {
+  background: none;
+}
+.hq-warning {
+  margin: 0.6em 0;
+  font-size: 0.93em;
+}
+#hq-key {
+  width: 100%;
+  font: inherit;
+  color: white;
+  background: #0c141c;
+  border: 1px solid #63758b;
+  padding: 0.7em 1em;
+  border-radius: 5px;
+}
+@media (max-width: 1220px) {
+  .hq-row {
+    grid-template-columns: minmax(0, 1fr) 6.5em 6.2em 6.2em 3em;
+    font-size: 0.93em;
+    padding: 0 0.65em;
+  }
+  .hq-row .btn {
+    padding: 0.34em 0.52em;
+  }
+}
+@media (max-height: 760px) {
+  .ow aside:has(.quick-offline) .head {
+    height: 34px;
+  }
+  .ow aside article:has(.quick-offline) .quick {
+    gap: 0.18em;
+    padding: 0.32em 0.9em;
+  }
+  .ow aside .quick-offline .row {
+    padding: 0.1em 0;
+  }
+  .ow aside article:has(.quick-offline) .apply {
+    margin: 0.12em 0.85em 0.35em;
+  }
+  .ow aside article:has(.quick-offline) select {
+    padding: 0.23em 0.45em;
+  }
+  .ow aside:has(.quick-offline) article:first-child .list {
+    padding: 0.3em 0.9em;
+  }
+}

@@ -1,0 +1,7 @@
+
+
+Copyright © 2026 cnlaosiji and contributors. 自写代码与原创图标按 [GPL-3.0-only](LICENSE) 发布。分发本项目或其衍生版本须遵守该许可，向接收者提供相应源码并保留许可与版权声明。
+
+根据 GPL 第 7 条，项目作者特别允许将本项目与 Microsoft WebView2 SDK 和运行时链接，并在遵守其条款时分发组合物。此许可不免除地勤站及其衍生代码的 GPL 源码义务。参见 [WebView2 条款](licenses/WebView2-LICENSE.txt) 和 [声明](licenses/WebView2-NOTICE.txt)。Noto Sans SC 字体子集保留 [SIL OFL](ui/fonts/OFL.txt)，上游 OpenWT 部分保留 [MIT 声明](licenses/OpenWT-MIT.txt)。不主张对游戏、商标或独立第三方模组的权利。
+
+ZstdSharp.Port 0.8.7 · Copyright Oleg Stepanischev 2026 · MIT · https://github.com/oleg-st/ZstdSharp/tree/0ee6121aaa173b42e68d3c6c8816a68e910e0557 · see ZstdSharp-MIT.txt

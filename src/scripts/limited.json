@@ -1,0 +1,12 @@
+{
+  "build": "2.63.0.32-9501ac2dfa2269b3",
+  "scope": "移出研发的载具",
+  "units": {
+    "germ_panther_II": "https://warthunder.com/en/news/6317-development",
+    "germ_pzkpfw_VI_ausf_b_tiger_IIh_kwk46": "https://warthunder.com/en/news/6317-development",
+    "germ_flakpanzer_V_Coelian": "https://warthunder.com/en/news/6317-development",
+    "r2y2_v1": "https://warthunder.com/en/game/changelog/current/1741",
+    "r2y2_v2": "https://warthunder.com/en/game/changelog/current/1741",
+    "r2y2_kai": "https://warthunder.com/en/game/changelog/current/1741"
+  }
+}

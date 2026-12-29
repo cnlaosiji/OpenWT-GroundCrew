@@ -1,32 +1,39 @@
-# OpenWT 地勤站 · OpenWT GroundCrew
+# OpenWT 地勤站 0.6.7
 
-面向 Windows x64 的第三方社区启动器。支持 OpenWT 及旧版 WOP 的本地游戏目录。本项目独立维护，与 OpenWT 原作者无隶属关系，不包含游戏客户端、账号或存档。
+独立维护的第三方社区项目，面向 Windows x64。游戏、个人原图、账号与存档不在本仓库中。玩家请阅读 [安装说明](INSTALL.md)。[问题反馈](https://github.com/cnlaosiji/OpenWT-GroundCrew/issues/new/choose) · [模组与补丁源码](https://github.com/cnlaosiji/OpenWT-GroundCrew-Updates) · [社区精选](https://github.com/cnlaosiji/OpenWT-GroundCrew-Community)
 
-[报告问题](https://github.com/cnlaosiji/OpenWT-GroundCrew/issues/new/choose) · [模组与补丁源码](https://github.com/cnlaosiji/OpenWT-GroundCrew-Updates) · [版本发布页](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases)
+## 从源码包构建
 
-## 0.5.0 候选版
+保持解压后的文件层级和换行。需要 Windows x64、PowerShell 7、.NET 10 SDK、Node.js 和 Microsoft Edge WebView2 Runtime。首次还原依赖需要可用的 NuGet 源或本机缓存。请在解压后的根目录执行。
 
-- 管理本地模组、安装队列、设置、依赖和启用状态。通过原生接口预览改动。
-- “游戏版本补丁”有独立入口。只从受信目录读取标记，按构建匹配，提供修复说明、预览和回退，不随普通模组批量启停。
-- [更新中心](docs/UpdateCenter.md)支持普通包及火控双包。签名目录和[启动器自更新](docs/GroundCrew.md)使用独立的信任配置，未绑定公钥的构建默认锁定对应通道。
-- [OpenWT 兼容说明](docs/OpenWT.md)介绍本体升级。请只选择可信安装目录，程序会调用其中的工具。
-- “反馈问题”先预览信息，再由玩家打开 GitHub 表单提交。请勿上传账号、密钥、完整日志或个人存档。
+```powershell
+pwsh -NoProfile -File ./tools/Build-Release.ps1
+```
 
-源码提交不代表已发布可下载的程序。请以版本发布页的附件为准。部分功能采用隔离副本和本地模拟目录验证，不能保证所有上游构建、第三方模组组合或在线环境均可用。
+主项目位于 `src/`，输出为 `delivery/OpenWTLauncher.exe`。构建使用公开的信任锚，不需要私钥或游戏目录。签名清单由发行者另行提供。自行修改后的程序不会得到发行者签名。
 
-## 从源码构建
+## 内嵌组件
 
-安装 .NET 10 SDK、Node.js 和 WebView2 Runtime。从仓库根目录运行以下命令。界面使用仓库内的原创 SVG 和字体子集，不需要游戏图片或私钥。
+- `fixes-client/` 含 0.6.7 补丁工具的对应源码、目录验签公钥、许可证及构建材料。运行以下命令可重建工具并离线复核 0.1.1。验证涉及的 SDK 版本为 10.0.405，其他版本的产物摘要可能不同。工具使用游戏目录中经过校验的 Python 环境。随包的 runtime.lock 只记录指纹。
+- `src/trusted-fixes/OpenWTFixes.exe` 的 SHA-256 为 `bcd38271b6259b2c0ee1f12a10259d64c6511ddfc7eb8e9b2f0c55a78600af8a`。自行更改工具后，应同步检查启动器源码与构建脚本中的摘要。旧的独立工具和新版工具版本不同。
+- `src/trusted-fixes/builtin/` 保留[公开 0.1.1](https://github.com/cnlaosiji/OpenWT-GroundCrew-Updates/releases/tag/groundcrew.fixes.v1_0_2-v0.1.1) 的三件原始附件。`fixes-data/` 提供三份可编辑原文、生成差分的 build.py、ground-rules.json、许可及上游声明。重新生成差分需要自备合法的原始 1.0.2 文件，详见[补丁发行规范](PATCH-RELEASE.md)。构建启动器不需要重新生成差分。
+- `downloads/launcher.json` 保留独立签名的网盘入口，更换启动器版本无需重写它。
+- `tools/patch_pointer.py` 用已有签名和原始数据包生成或复核独立的补丁静态目录。工具只在本地运行，依赖 Python 3.10 以上、PowerShell 7.5 以上及 .NET 10 x64。详见[更新入口与回滚](PATCH-RELEASE.md#静态目录与回滚)。启动器无需安装这套发布工具。
 
-~~~powershell
-dotnet publish WopLauncher.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o dist/client
-Copy-Item dist/client/WOPLauncher.exe dist/OpenWTLauncher.exe
-~~~
+```powershell
+pwsh -NoProfile -File ./fixes-client/build.ps1 -AttachmentsDir ./src/trusted-fixes/builtin
+if ($LASTEXITCODE) { throw '补丁工具构建或验包失败' }
+if ((Get-FileHash ./fixes-client/out/OpenWTFixes.exe).Hash -ne (Get-FileHash ./src/trusted-fixes/OpenWTFixes.exe).Hash) { throw '补丁工具摘要不符' }
+```
 
-启动器与原版入口并存。使用时保留 OpenWT.exe 和原版启动器。源码中的测试入口和测试公钥仅供隔离验证。
+- `src/CreatorKit.zip` 内含作者工具、测试、文档和示例声明。原生示例不含游戏资源。发布工具与玩家的安装授权相互独立。
+
+- 原图解码依赖 [ZstdSharp.Port 0.8.7](https://www.nuget.org/packages/ZstdSharp.Port/0.8.7)，其 [源码版本](https://github.com/oleg-st/ZstdSharp/tree/0ee6121aaa173b42e68d3c6c8816a68e910e0557) 和 Zstandard 1.5.7 的许可见 [notices](notices/)。还原时使用固定版本的官方 NuGet 包，未将本机依赖缓存打包。
+
+## 更新检查与缓存
+
+综合补丁优先读取静态目录，成功验签后保存在本地，30 分钟内可跨进程重启复用。强制刷新只跳过本地结果，GitHub API 限流冷却仍然有效。旧版仓库的 Releases 元数据只在进程内按仓库复用，最多 30 分钟，容量上限 256 项和 24 MiB。相同请求会合并，失败响应不会进入成功缓存。客户端仍须校验具体清单和下载内容。
 
 ## 许可证
 
-Copyright © 2026 cnlaosiji and contributors. 自写代码与原创图标按 [GPL-3.0-only](LICENSE) 发布。分发本项目或其衍生版本须遵守该许可，向接收者提供相应源码并保留许可与版权声明。
-
-根据 GPL 第 7 条，项目作者特别允许将本项目与 Microsoft WebView2 SDK 和运行时链接，并在遵守其条款时分发组合物。此许可不免除地勤站及其衍生代码的 GPL 源码义务。参见 [WebView2 条款](licenses/WebView2-LICENSE.txt) 和 [声明](licenses/WebView2-NOTICE.txt)。Noto Sans SC 字体子集保留 [SIL OFL](ui/fonts/OFL.txt)，上游 OpenWT 部分保留 [MIT 声明](licenses/OpenWT-MIT.txt)。不主张对游戏、商标或独立第三方模组的权利。
+Copyright © 2026 cnlaosiji and contributors. 自写代码与原创图标采用 [GPL-3.0-only](LICENSE)，须保留许可、版权和对应源码。根据 GPL 第 7 条，项目作者特别允许将本项目与 Microsoft WebView2 SDK 和运行时链接，并在遵守其条款时分发组合物。第三方声明和例外见 [notices](notices/)，包括 Microsoft WebView2、.NET、OpenWT MIT 和字体 OFL。该许可不涵盖游戏原始文件或商标。
