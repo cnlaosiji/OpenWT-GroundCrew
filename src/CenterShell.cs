@@ -8,6 +8,30 @@ sealed partial class Shell
         var hub = ctx.Center;
         ctx.Available();
         void Report(string s, int n) => Progress(s, n, !writing);
+        if (c.Action=="hubBuiltinAi")
+        {
+            Require(c.Value==null && c.Id==null && !waitingStart && ctx.Manifest.Str("buildId")==Standalone.Target,"当前无法切换陆战 AI。");
+            ExistingPair.RequireMutable(ctx);
+            Progress("核对内置陆战 AI");
+            await hub.Diagnose(ctx);
+            var current=hub.Pair;
+            Require(current.Flag("ok"),"请先在更新中心检查陆战 AI。");
+            string action="";
+            if (!current.Flag("paired"))
+            {
+                Require(c.On && !current.Str("version").StartsWith("2.",StringComparison.Ordinal),"请刷新陆战 AI 状态。");
+                action=await InstallFire(ctx,FireInstall.Builtin(),token);
+                if(!hub.Pair.Flag("paired"))return action;
+                if(hub.Pair.Flag("enabled"))return action;
+            }
+            Require(hub.Pair.Str("version")=="1.3.1" && hub.Pair.Flag("canRollback") && hub.Pair.Flag("enabled")!=c.On,
+                "陆战 AI 状态已变化，请刷新。");
+            ExistingPair.RequireMutable(ctx);
+            writing=true;
+            var result=await ApplyOpen(ctx,c.On?"enable":"disable",[SignedIndex.Fire]);
+            await hub.Diagnose(ctx);
+            return result??action;
+        }
         if (c.Action is "hubPin" or "hubIgnore")
         {
             hub.SetRule(ctx, c.Id!, c.Action == "hubPin" ? "pin" : "ignore"); return "已保存本目录的版本偏好";
@@ -45,7 +69,8 @@ sealed partial class Shell
             return null;
         }
         string message;
-        if(c.Action=="hubPatchToggle")message=await hub.SwitchPatch(ctx,c.Id!,Ask);
+        if(c.Action=="hubAi")message=await TrialAi.Toggle(ctx,c);
+        else if(c.Action=="hubPatchToggle")message=await hub.SwitchPatch(ctx,c.Id!,Ask);
         else if (c.Action is "hubInstall" or "hubPatchInstall")
         {
             message = await hub.Install(ctx, (c.Value ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries), Ask, Report, () => writing = true, token,c.Action=="hubPatchInstall");

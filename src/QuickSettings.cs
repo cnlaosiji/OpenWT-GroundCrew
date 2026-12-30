@@ -14,7 +14,9 @@ sealed class QuickSettings
     {
         Require(ctx.Manifest.Str("buildId") == Standalone.Target, "该构建未适配快捷设置");
         ctx.Available();
-        if(command.Str("op")!="state")ExistingPair.RequireMutable(ctx);
+        bool trial=TrialAi.Current(ctx);
+        if(trial){ TrialAi.VerifyCurrent(ctx); await ctx.Fixes.RequireTrialBase(ctx); }
+        else if(command.Str("op")!="state")ExistingPair.RequireMutable(ctx);
         string py = ctx.At("runtime/python/python.exe");
         using var held = File.Open(py, FileMode.Open, FileAccess.Read, FileShare.Read);
         Require(Convert.ToHexStringLower(SHA256.HashData(held)) == RuntimeHash, "OpenWT 运行环境已更改");
@@ -30,7 +32,7 @@ sealed class QuickSettings
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8
         };
-        using var bundle = new QuickBundle(command.Str("op")=="logo"?new():await Fixes.VerifiedOverlay(ctx));
+        using var bundle = new QuickBundle(trial || command.Str("op")=="logo"?new():await Fixes.VerifiedOverlay(ctx),trial);
         foreach (string arg in new[] { "-I", "-B", "-X", "utf8", bundle.Script }) start.ArgumentList.Add(arg);
         ctx.Available();
         using var process = Process.Start(start) ?? throw new IOException("无法启动快捷设置工具");
@@ -49,10 +51,11 @@ sealed class QuickSettings
         readonly PrivateStage stage = new();
         readonly List<FileStream> locks = new();
         public string Script => stage.PathFor("quick.py");
-        public QuickBundle(Dictionary<string,string> verified)
+        public QuickBundle(Dictionary<string,string> verified,bool trial)
         {
             try {
-                foreach (string name in new[]{"quick.py","pair.py","layout.py","bridge.py","pins.json"}) {
+                if (trial) TrialAi.Stage(stage,locks);
+                else foreach (string name in new[]{"quick.py","pair.py","layout.py","bridge.py","pins.json"}) {
                     using var src = typeof(QuickSettings).Assembly.GetManifestResourceStream(name=="quick.py"?name:"pair."+name)
                         ?? throw new IOException("缺少快捷设置组件");
                     var f = File.Open(stage.PathFor(name),FileMode.CreateNew,FileAccess.ReadWrite,FileShare.Read);
@@ -67,7 +70,7 @@ sealed class QuickSettings
         status = null; failure = null;
         if (ctx.Manifest.Str("buildId") != Standalone.Target) return;
         try {
-            if(ExistingPair.Present(ctx)){
+            if(ExistingPair.Present(ctx) && !TrialAi.Current(ctx)){
                 var notice=ctx.Library.Rows("mods").FirstOrDefault(m=>m.Str("id")==Station.NoticeId && !m.Flag("missing"));
                 if(ctx.Library.Flag("ok")) status=new JsonObject{["notice"]=new JsonObject{["on"]=notice.Flag("active"),["paired"]=true}};
                 failure=ExistingPair.Message;
@@ -81,7 +84,7 @@ sealed class QuickSettings
     {
         Require(op is "logo" or "notice", "未知快捷设置");
         ctx.Available();
-        ExistingPair.RequireMutable(ctx);
+        if(TrialAi.Current(ctx)) TrialAi.VerifyCurrent(ctx); else ExistingPair.RequireMutable(ctx);
         if (op=="notice") await Read(ctx);
         var current = State(op);
         Require(current.HasValue, Error(op) is { Length: > 0 } detail ? detail : "请先重新扫描快捷设置");

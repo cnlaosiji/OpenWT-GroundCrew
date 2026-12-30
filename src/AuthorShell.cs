@@ -13,6 +13,7 @@ sealed class AuthorShelf(string? file)
     Dictionary<string, Uri> links = new(StringComparer.Ordinal);
     Dictionary<string, Uri> profiles = new(StringComparer.Ordinal);
     Dictionary<string, (AuthorIndex Index, string ModId)> downloads = new(StringComparer.Ordinal);
+    Dictionary<string, FireInstall> installs = new(StringComparer.Ordinal);
     int? revision;
     string[] warnings = [];
     long generation;
@@ -64,7 +65,7 @@ sealed class AuthorShelf(string? file)
     void Clear()
     {
         generation++; revision = null; warnings = [];
-        index = null; cards = []; links.Clear(); profiles.Clear(); downloads.Clear(); Offline = false; stamp = "";
+        index = null; cards = []; links.Clear(); profiles.Clear(); downloads.Clear(); installs.Clear(); Offline = false; stamp = "";
     }
     public async Task Refresh(CancellationToken ct, HttpClient? transport = null)
     {
@@ -111,6 +112,7 @@ sealed class AuthorShelf(string? file)
         var targets = new Dictionary<string, Uri>(StringComparer.Ordinal);
         var pages = new Dictionary<string, Uri>(StringComparer.Ordinal);
         var packages = new Dictionary<string, (AuthorIndex Index, string ModId)>(StringComparer.Ordinal);
+        var direct = new Dictionary<string, FireInstall>(StringComparer.Ordinal);
         var attachments = entries.SelectMany(e => e.Mod.Files).Select(f => new Uri(f.Url).GetLeftPart(UriPartial.Path)).ToHashSet(CI);
         bool IsAttachment(string address) => attachments.Contains(new Uri(address, UriKind.Absolute).GetLeftPart(UriPartial.Path));
         string? PackageKey(AuthorIndex source, string id)
@@ -135,6 +137,12 @@ sealed class AuthorShelf(string? file)
         var rows = entries.Select(entry =>
         {
             var m = entry.Mod;
+            string? installKey = null;
+            if (!offline && FireInstall.Matches(entry.Source, m))
+            {
+                installKey = Guid.NewGuid().ToString("N");
+                direct.Add(installKey, FireInstall.FromCard(entry.Source, m));
+            }
             return (object)new
             {
                 featuredSource = file == null ? new { repository = entry.Source.Repository, tag = entry.Source.Tag, reason = entry.Reason } : null,
@@ -147,12 +155,20 @@ sealed class AuthorShelf(string? file)
                 m.BuildId,
                 m.Description,
                 m.Tags,
+                installKey,
                 downloadKey = PackageKey(entry.Source, m.Id),
                 bytes = m.Files.Sum(f => f.Size),
                 mirrors = m.Mirrors.Where(mirror => !IsAttachment(mirror.Url)).Select(mirror => new { mirror.Provider, link = Link(mirror.Url) }).ToArray()
             };
         }).ToArray();
+        installs = direct;
         Offline = offline; cards = rows; links = targets; profiles = pages; downloads = packages; stamp = DateTime.Now.ToString("MM-dd HH:mm");
+    }
+    public FireInstall ResolveInstall(Command c)
+    {
+        if (Offline || c.Action != (file == null ? "featured-install" : "author-install") || c.On || c.Value != null ||
+            c.Id == null || !installs.TryGetValue(c.Id, out var request)) throw new InvalidDataException("安装入口已失效，请刷新后重试。");
+        return request;
     }
     public (AuthorIndex Index, string ModId) ResolveDownload(Command command)
     {

@@ -8,7 +8,17 @@ if ((Get-ChildItem -LiteralPath $src -Recurse -Force -Attributes ReparsePoint)){
 function Assert-SourceHash([string]$Name,[string]$Expected){
  if ((Get-FileHash -LiteralPath (Join-Path $src $Name)).Hash -ne $Expected){throw "Unexpected input $Name"}
 }
-if ((Get-ChildItem "$src/scripts" -Directory -Filter 'ai*') -or (Test-Path "$src/trust/versions.json") -or (Get-ChildItem "$src" -Recurse -File -Filter 'wop.fc*.zip')){throw 'Unexpected private files'}
+if ((Get-ChildItem "$src/scripts" -Directory -Filter 'ai*' | Where-Object Name -ne 'ai213') -or (Test-Path "$src/trust/versions.json") -or @(Get-ChildItem "$src" -Recurse -File -Filter 'wop.fc*.zip').Count -ne 2){throw 'Unexpected private files'}
+Assert-SourceHash 'trust/trial.json' 'cf92f0f3416a83ef254303124a4317973818161c909b167430b38c66736bf6e8'
+Assert-SourceHash 'trust/trial.json.sig' '1d5ae84db328a1cd78deeeca0aa12300c2f689860ff3f18d611ec5029dc97e14'
+Assert-SourceHash 'trusted-fire/wop.fc.zip' '74cf5b388e58a5cde1ec262d556e5e01f45dff297f88e0b02d9a9759eecf62fb'
+Assert-SourceHash 'trusted-fire/wop.fc.adapter.zip' '51bd84b43a98e2586d7ddd74725c3212ab8eac361f2e8c523f427ed4c4c8b215'
+Assert-SourceHash 'scripts/ai213/trust.json' '0915eb56c34d3adfe2ffb505034112988151f45558b852437c63b2a94b93be51'
+$service=Get-Content "$src/scripts/ai213/trust.json" -Raw|ConvertFrom-Json
+if (@(Get-ChildItem "$src/scripts/ai213" -File).Count -ne 10){throw 'unexpected service files'}
+foreach($file in $service.files.psobject.Properties){ Assert-SourceHash ("scripts/ai213/"+$file.Name) $file.Value }
+Assert-SourceHash 'trust/fire.json' '0de6611b3b9c74c4943ca4c95141a3f1b37f1b0c3d838c3b72f44be5519d3283'
+Assert-SourceHash 'trust/fire.json.sig' '39b416bdcc62e8dada964824114aff83639c52dea68c3d8eceee761c5551e572'
 Assert-SourceHash 'trust/original-art.sha256.json' '15230d81d4bb70a8164e51bae4efe545cbd87f83a8bd2dd95b25577f45f93d9a'
 Assert-SourceHash 'trusted-fixes/OpenWTFixes.exe' 'de32da37a9d3c58a38e2edf9305b9d7b9833961ef522f039addc52b7448eb4a1'
 Assert-SourceHash 'trust/fixes-bridge016.json' 'b0630ecca3957e59b9db246582d704facaf0110284edf0ea432057ddf0a440a1'
@@ -47,7 +57,7 @@ try{
  & $Dotnet @argList
  if($LASTEXITCODE){throw 'Release build failed'}
  $exe="$build/out/WOPLauncher.exe"
- if((Get-Item $exe).VersionInfo.FileVersion -ne '0.7.5.0'){throw 'Wrong version'}
+ if((Get-Item $exe).VersionInfo.FileVersion -ne '0.7.6.0'){throw 'Wrong version'}
  $page=Get-Content 'ui/generated.html' -Raw
  if($page -match 'data:image/(png|jpeg|avif|webp)|art-local|GC_ART_DIR'){throw 'Unexpected static game art'}
  New-Item -ItemType Directory -Path "$out/notices" |Out-Null

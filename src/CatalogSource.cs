@@ -99,7 +99,7 @@ sealed class CatalogSource(string cache)
             (CheckState,Status) = e switch {
                 OperationCanceledException when ct.IsCancellationRequested => ("cancelled","已取消检查"),
                 OperationCanceledException => ("timeout","检查超时，请重试"),
-                HttpRequestException {StatusCode:HttpStatusCode.NotFound} when stage=="index" => ("missing","暂未找到已发布的补丁目录"),
+                HttpRequestException {StatusCode:HttpStatusCode.NotFound} when stage=="index" => ("missing","在线模组请前往社区精选"),
                 HttpRequestException {StatusCode:HttpStatusCode.NotFound} => ("signature","未找到目录签名"),
                 HttpRequestException {StatusCode:{} code} => ("http","GitHub 返回 "+(int)code+"，请稍后重试"),
                 HttpRequestException => ("network","网络请求失败，请重试"),

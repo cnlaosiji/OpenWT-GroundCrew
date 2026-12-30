@@ -48,7 +48,7 @@ function featuredPage() {
       : '') +
     '<div id="au-list"></div><div class="au-footer">' +
     ic('info') +
-    '<span>作者发布 · 仅保存，不安装</span>' +
+    '<span>支持直接安装的模组会显示「安装」</span>' +
     (s?.repository
       ? '<bdi dir="ltr" title="' +
         authorText(s.repository) +
@@ -108,7 +108,7 @@ function featuredClick(cmd, id) {
     drawFeatured();
   } else if (cmd === 'featured-refresh') post(cmd);
   else if (
-    ['featured-open', 'featured-profile', 'featured-download'].includes(cmd) &&
+    ['featured-open', 'featured-profile', 'featured-download', 'featured-install'].includes(cmd) &&
     /^[a-f0-9]{32}$/.test(id)
   )
     post(cmd, { id });

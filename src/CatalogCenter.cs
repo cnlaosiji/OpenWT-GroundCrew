@@ -77,13 +77,21 @@ sealed class CatalogCenter(Game game)
         await ctx.Refresh();
         Pair = null;
         if (ctx.Manifest.Str("buildId") != Standalone.Target) return;
-        try { Pair = await PairBridge.Run(ctx, "status"); }
+        try
+        {
+            Pair = await PairBridge.Run(ctx,"status");
+            if (Pair.Flag("ok") && Pair.Flag("paired") && Pair.Flag("canRollback") && Pair.Str("version")==TrialAi.Version)
+            {
+                try { Pair["controls"]=(await TrialAi.Settings(ctx)).DeepClone(); }
+                catch(Exception e){ Pair["controlsError"]=e.Message; }
+            }
+        }
         catch (Exception ex) { Pair = new JsonObject { ["state"] = "error", ["message"] = ex.Message }; }
     }
     internal static string Condition(OpenWt ctx, Offer m, JsonObject? local, JsonObject? pair, ModRule rule)
     {
         if (ctx.Manifest.Str("buildId") != m.BuildId) return "构建不匹配";
-        if(m.Id==Fire && pair.Str("state")=="protected") return "只读";
+        if(m.Id==Fire && pair.Str("state")=="protected" && !(TrialAi.Supports(m) && TrialAi.Prior(pair.Str("version")))) return "只读";
         if (m.Id == Fire && !PairBridge.Supports(m)) return "需适配新版地勤站";
         if (rule.Pin != "") return "已锁定";
         if (rule.Skip == m.Version) return "已忽略";
@@ -176,12 +184,13 @@ sealed class CatalogCenter(Game game)
         return "基线　" + plan.Str("baseline") + "\n模组与核心适配器　" + plan.Str("version") + "\n" + changes;
     }
     public async Task<string> Install(OpenWt ctx, string[] selected, Func<string, string, string[], Task<int>> ask,
-        Action<string, int> progress, Action commit, CancellationToken ct, bool patchOnly=false)
+        Action<string, int> progress, Action commit, CancellationToken ct, bool patchOnly=false, FireInstall? fire=null)
     {
         Last = "";
         Require(selected.Length is > 0 and <= 128 && selected.Distinct().Count() == selected.Length, "请选择不同的目录条目");
-        Source.Recheck();
-        var selection=selected.Select(id=>Source.Index!.Mods.Single(m=>m.Id==id)).ToArray();
+        if (fire == null) Source.Recheck();
+        else { Require(!patchOnly && selected is [Fire], "请单独安装受支持的陆战 AI。"); fire.Guard(ctx); }
+        Offer[] selection = fire == null ? selected.Select(id=>Source.Index!.Mods.Single(m=>m.Id==id)).ToArray() : [fire.Recheck()];
         Require(patchOnly ? selection.Length==1&&selection[0].VersionPatch : selection.All(m=>!m.VersionPatch),"版本补丁请单独预览，不能与普通模组批量安装。");
         progress("检查游戏构建与模组状态", 0);
         await Diagnose(ctx); Build(ctx);
@@ -194,27 +203,36 @@ sealed class CatalogCenter(Game game)
             Require(!rulesError, "无法安全读取版本锁定记录");
             Require(state is "可安装" or "可更新" or "补齐配套", m.Id + " · " + state + "，已停止安装");
         }
+        var trial = batch.SingleOrDefault(TrialAi.Supports);
+        if (trial!=null)
+        {
+            Require(batch.Length==1, "请单独安装陆战 AI 测试版。");
+            await ctx.Fixes.RequireTrialBase(ctx);
+        }
         var native = batch.Where(m => m.Kind == "native").ToArray();
         var pair = batch.SingleOrDefault(x => x.Kind == "paired");
         using var stage = new PrivateStage();
-        await Source.Copy(batch, stage, progress, ct);
+        if (fire == null) await Source.Copy(batch, stage, progress, ct);
+        else await fire.Copy(stage, progress, ct);
         var deps = batch.ToDictionary(m => m.Id, m => SignedIndex.Inspect(stage.PathFor(m.Mod.File), m));
         Dependencies(ctx, batch, deps);
         using var bundle = new PrivateStage();
         if (pair != null)
         {
             foreach (var a in pair.Assets()) File.Move(stage.PathFor(a.File), bundle.PathFor(a.File));
-            Atomic(bundle.PathFor("artifacts.json"), new { schema = 1, pair.Id, pair.Version, pair.BuildId, mod = pair.Mod.File, adapter = pair.Adapter!.File });
+            if (trial==null) Atomic(bundle.PathFor("artifacts.json"), new { schema = 1, pair.Id, pair.Version, pair.BuildId, mod = pair.Mod.File, adapter = pair.Adapter!.File });
         }
         void Validate()
         {
             ct.ThrowIfCancellationRequested();
-            Build(ctx); Source.Recheck();
+            Build(ctx);
+            if (fire == null) Source.Recheck();
+            else { fire.Recheck(); fire.Guard(ctx); }
             foreach (var item in batch) foreach (var asset in item.Assets())
                 SignedIndex.VerifyFile((item.Id == Fire ? bundle : stage).PathFor(asset.File), asset);
         }
-        progress("预检原生依赖、资源冲突和配套适配器", -1);
-        var plan = pair == null ? null : await PairBridge.Run(ctx, "preflight", bundle.Root);
+        progress(fire == null ? "预检原生依赖、资源冲突和配套适配器" : "检查陆战 AI 兼容性", -1);
+        var plan = pair == null ? null : await PairBridge.Run(ctx, "preflight", bundle.Root,trialOffer:trial);
         var text = new StringBuilder(patchOnly ? PatchNotice(batch[0]):"目标构建　" + ctx.Manifest.Str("buildId") + "\n");
         foreach (var m in batch)
         {
@@ -240,17 +258,21 @@ sealed class CatalogCenter(Game game)
             if (pair != null)
             {
                 await ctx.Refresh();
-                plan = await PairBridge.Run(ctx, "preflight", bundle.Root);
+                plan = await PairBridge.Run(ctx, "preflight", bundle.Root,trialOffer:trial);
                 text = new StringBuilder(Last + "\n\n" + PlanText(plan));
             }
         }
         if (pair != null)
         {
             ct.ThrowIfCancellationRequested();
-            if (await ask(patchOnly?"游戏版本补丁 · 配套预览":"确认配套安装", text + "\n\n将同时安装原生包和核心适配器，保留已有开关。", ["备份并安装双包"]) != 0) return Last + " 已取消火控安装";
-            commit(); Validate(); progress("提交火控配套并校验备份", -1);
-            var result = await PairBridge.Run(ctx, "install", bundle.Root, plan!.Str("token"));
-            Last += " 火控配套已安装。" + result.Str("backup");
+            if (fire != null)
+            {
+                if (!fire.Direct && await ask("安装陆战 AI", (fire.Trial?"松山猫 · 陆战 AI v2.1.3 测试版（仅普通陆历）":"松山猫 · 陆战 AI 火控调优 v1.3.1")+"\n签名和兼容性检查通过。安装时会备份原文件，保留已有开关。", [fire.Trial?"安装测试版":"安装"]) != 0) return "已取消，未安装";
+            }
+            else if (await ask(patchOnly?"游戏版本补丁 · 配套预览":"确认配套安装", text + "\n\n将同时安装原生包和核心适配器，保留已有开关。", ["备份并安装双包"]) != 0) return Last + " 已取消火控安装";
+            commit(); Validate(); progress(fire == null ? "提交火控配套并校验备份" : "备份并安装陆战 AI", -1);
+            var result = await PairBridge.Run(ctx, "install", bundle.Root, plan!.Str("token"),trial);
+            Last += fire == null ? " 火控配套已安装。" + result.Str("backup") : "陆战 AI v"+pair.Version+" 已安装，可在更新中心回退。";
         }
         return Last;
     }

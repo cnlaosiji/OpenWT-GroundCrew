@@ -10,7 +10,7 @@
 pwsh -NoProfile -File ./tools/Build-Release.ps1
 ```
 
-0.7.5 的启动阶段和等待计时由 `src/OpenLaunch.cs` 与界面共同显示。免责声明位于启动器设置中。补丁工具为 0.7.2，内置综合补丁仍为 0.1.1。
+0.7.6 的启动阶段和等待计时由 `src/OpenLaunch.cs` 与界面共同显示。免责声明位于启动器设置中。补丁工具为 0.7.2，内置综合补丁仍为 0.1.1。
 
 主项目位于 `src/`，输出为 `delivery/OpenWTLauncher.exe`。构建使用公开的信任锚，不需要私钥或游戏目录。签名清单由发行者另行提供。自行修改后的程序不会得到发行者签名。
 
@@ -31,6 +31,15 @@ if ((Get-FileHash ./fixes-client/out/OpenWTFixes.exe).Hash -ne (Get-FileHash ./s
 - `src/CreatorKit.zip` 内含作者工具、测试、文档和示例声明。原生示例不含游戏资源。发布工具与玩家的安装授权相互独立。
 
 - 原图解码依赖 [ZstdSharp.Port 0.8.7](https://www.nuget.org/packages/ZstdSharp.Port/0.8.7)，其 [源码版本](https://github.com/oleg-st/ZstdSharp/tree/0ee6121aaa173b42e68d3c6c8816a68e910e0557) 和 Zstandard 1.5.7 的许可见 [notices](notices/)。还原时使用固定版本的官方 NuGet 包，未将本机依赖缓存打包。
+
+## 内置火控与公测适配
+
+- `src/trusted-fire/` 的两份 1.3.1 ZIP 只包含 UTF-8 文本。使用 ZIP 工具打开即可取得策略脚本、声明和增量。程序随包提供这些文件，由玩家在更新中心主动启用。独立模组声明中的默认值只描述游戏加载模组时的选项，启动器不会因首次运行就安装它。
+- `src/trust/fire.json` 和 `trial.json` 分别对应 1.3.1、2.1.3，保留各自的 `.sig`。程序核验目录签名、版本、目标构建、文件长度和 SHA-256。`src/scripts/ai213/` 包含配套安装服务和脚本增量，信任清单与可执行文件共同固定版本。公测版的两份安装 ZIP 在玩家选择安装后从[松山猫的模组仓库](https://github.com/cnlaosiji/OpenWT-MyMods)单独获取。
+- 运行 `python -B ./tools/verify_fire.py` 可在内存中按原有顺序和时间戳复建两份 1.3.1 归档并核对配套服务摘要。归档使用 Deflate 等级 9。不同 zlib 版本可能产生不同的压缩字节。此步骤不运行游戏、不下载公测安装包。
+- 改动策略、清单或配套服务后，原始签名和固定摘要不适用于新内容。不要将本地改动冒充正式发布。
+
+[1.3.1 策略和增量构建源码](https://github.com/cnlaosiji/OpenWT-GroundCrew-Updates/tree/8ce4f77a88de72b1da4b708bcbeaf4bd06864a03/ai) 单独保留在补丁仓库。2.1.3 模组源码随[松山猫的模组仓库](https://github.com/cnlaosiji/OpenWT-MyMods)发布。地勤站自写代码沿用 GPL-3.0-only。OpenWT 接口对应的 MIT 声明见 [OpenWT-MIT.txt](notices/OpenWT-MIT.txt)。
 
 ## 扩展版综合补丁
 

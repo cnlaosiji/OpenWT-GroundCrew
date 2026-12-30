@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AssemblyName>WOPLauncher</AssemblyName>
-    <Version>0.7.5</Version>
+    <Version>0.7.6</Version>
     <DefineConstants Condition="'$(StationIsolated)'=='true'">$(DefineConstants);STATION_ISOLATED</DefineConstants>
     <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>
     <CrewPage>ui/generated.html</CrewPage>
@@ -29,6 +29,12 @@
     <EmbeddedResource Condition="'$(GroundCrewLab)'=='true'" Include="$(LabKey)" LogicalName="groundcrew.lab.pem" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26"/>
     <PackageReference Include="ZstdSharp.Port" Version="0.8.7" />
+    <EmbeddedResource Include="scripts/ai213/*.py;scripts/ai213/*.json" LogicalName="ai213.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="trusted-fire/wop.fc.zip;trusted-fire/wop.fc.adapter.zip" LogicalName="fire.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="trust/trial.json" LogicalName="trial.catalog.json" />
+    <EmbeddedResource Include="trust/trial.json.sig" LogicalName="trial.catalog.json.sig" />
+    <EmbeddedResource Include="trust/fire.json" LogicalName="fire.catalog.json" />
+    <EmbeddedResource Include="trust/fire.json.sig" LogicalName="fire.catalog.json.sig" />
     <EmbeddedResource Include="trust/fixes-bridge.json" LogicalName="groundcrew.fixes.bridge" />
     <EmbeddedResource Include="trust/fixes-bridge016.json" LogicalName="groundcrew.fixes.bridge016" />
     <EmbeddedResource Include="trust/fixes-bridge015.json" LogicalName="groundcrew.fixes.bridge015" />

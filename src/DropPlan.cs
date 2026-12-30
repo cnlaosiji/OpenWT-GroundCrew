@@ -4,7 +4,7 @@ namespace Wop;
 
 // Only WebView file handles reach this classifier. No archive member supplies
 // an executable or output path. Compound packages stage exactly three blobs.
-sealed record DropPlan(string Page, string Source, byte[][]? Parts = null)
+sealed record DropPlan(string Page, string Source, byte[][]? Parts = null, FireInstall? Fire = null)
 {
     const string Index = "fixes-catalog.json", Signature = Index + ".sig", Package = Station.CumulativeId + ".zip";
     static readonly string[] Trio = [Index, Signature, Package];
@@ -106,6 +106,16 @@ sealed record DropPlan(string Page, string Source, byte[][]? Parts = null)
         }
         return Walk(root, 1);
     }
+    static readonly string[] FireFiles = ["wop.fc.zip", "wop.fc.adapter.zip"];
+    static DropPlan FireFolder(string dir)
+    {
+        var paths = FireFiles.Where(name => Has(dir, name)).Select(name => Inside(dir, name)).ToArray();
+        return new("fire", dir, Fire: FireInstall.FromFiles(paths));
+    }
+    public static bool FireCandidate(string path) => Directory.Exists(path)
+        ? FireFiles.Any(name => Has(path, name))
+        : FireFiles.Contains(Path.GetFileName(path), CI);
+
     static DropPlan Inspect(string file)
     {
         string leaf = Path.GetFileName(file), dir = Path.GetDirectoryName(file)!;
@@ -127,6 +137,14 @@ sealed record DropPlan(string Page, string Source, byte[][]? Parts = null)
             {
                 Require(Has(root, "release.json") && (Has(root, Author[0]) || Has(root, Author[1])), "请补齐作者清单和 release.json。");
                 return new("authors", root);
+            }
+            if (directory && FireCandidate(root))
+            {
+                var entries = Directory.EnumerateFileSystemEntries(root).Take(129).ToArray();
+                Require(!mod && entries.Length <= 128 && !entries.Any(f =>
+                    !FireFiles.Contains(Path.GetFileName(f), CI) &&
+                    (Directory.Exists(f) || Path.GetExtension(f).ToLowerInvariant() is ".zip" or ".7z" or ".rar" or ".openwt" or ".wop")), Mixed);
+                return FireFolder(root);
             }
             Require(mod || HasNestedMod(root), "未找到受支持的目录清单或 mod.json。");
             return new("queue", root);
@@ -168,6 +186,13 @@ sealed record DropPlan(string Page, string Source, byte[][]? Parts = null)
             Require(File.Exists(p) || Directory.Exists(p), "文件已移动或无法读取。");
         }
         Require(paths.Distinct(CI).Count() == paths.Length, "请勿重复拖入同一个文件。");
+        if (paths.Any(p => FireFiles.Contains(Path.GetFileName(p), CI)))
+        {
+            Require(paths.Length <= 2 && paths.All(p => File.Exists(p) && FireFiles.Contains(Path.GetFileName(p), CI)) &&
+                paths.Select(Path.GetFileName).Distinct(CI).Count() == paths.Length, Mixed);
+            if (paths.Length == 1) return FireFolder(Path.GetDirectoryName(paths[0])!);
+            return new("fire", paths[0], Fire: FireInstall.FromFiles(paths));
+        }
         if (paths.Length == 3 && paths.Select(Path.GetFileName).ToHashSet(CI).SetEquals(Trio))
         {
             var dir = Path.GetDirectoryName(paths[0])!;

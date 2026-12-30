@@ -188,6 +188,7 @@ sealed partial class Shell
                 var pick = new OpenFileDialog { Title = "添加到安装队列", Multiselect = true, Filter = "模组包或清单|*.zip;*.7z;*.rar;mod.json" };
                 if (pick.ShowDialog(this) != true) return null; paths = pick.FileNames;
             }
+            if (paths.Any(DropPlan.FireCandidate)) return await DropOpen(ctx, paths, token);
             Progress("检查模组格式和依赖"); await ctx.Enqueue(paths); return "已读取安装队列";
         }
         if (c.Action == "owRemove")
@@ -336,11 +337,11 @@ sealed partial class Shell
     {
         Progress("核对依赖、冲突与存档引用");
         bool enablePair=action=="enable" && targets.Any(PairBridge.Protected);
-        if (enablePair) ExistingPair.RequireMutable(ctx);
+        if (enablePair) { if(TrialAi.Current(ctx)) TrialAi.VerifyCurrent(ctx); else ExistingPair.RequireMutable(ctx); }
         var result = await ctx.Change(action, targets, async (t, b, buttons) =>
         {
             var n = await Ask(t, b, buttons);
-            if (n >= 0 && enablePair) ExistingPair.RequireMutable(ctx);
+            if (n >= 0 && enablePair) { if(TrialAi.Current(ctx)) TrialAi.VerifyCurrent(ctx); else ExistingPair.RequireMutable(ctx); }
             if (n >= 0) Progress("正在提交并校验模组"); return n;
         });
         if (result == "") return null;
@@ -353,8 +354,9 @@ sealed partial class Shell
         var item=await Task.Run(()=>DropPlan.Resolve(paths),token);
         token.ThrowIfCancellationRequested();
         ctx.Available();
-        Send(new{type="drop-page",target=item.Page});
+        Send(new{type="drop-page",target=item.Page=="fire"?"center":item.Page});
         switch(item.Page){
+            case "fire": return await InstallFire(ctx,item.Fire!,token);
             case "patches":
                 try{return await ctx.Fixes.Import(ctx,item.Parts,Ask,s=>Progress(s),token);}
                 finally{state=ctx.Info();}

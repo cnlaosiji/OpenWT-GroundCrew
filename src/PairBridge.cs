@@ -3,7 +3,7 @@ namespace Wop;
 static class PairBridge
 {
     static readonly JsonObject Pins = Parse<JsonObject>(Resource("pair.pins.json"));
-    public static bool Supports(Offer item) => item.Id==SignedIndex.Fire && item.Kind=="paired" && item.Adapter!=null && item.BuildId == Pins.Str("buildId") && item.Version == Pins.Str("version")
+    public static bool Supports(Offer item) => TrialAi.Supports(item) || item.Id==SignedIndex.Fire && item.Kind=="paired" && item.Adapter!=null && item.BuildId == Pins.Str("buildId") && item.Version == Pins.Str("version")
         && item.Assets().All(file => Pins["artifacts"].Str(file.File) == file.Sha256);
 
     public static bool Protected(string id) => CI.Equals(id, SignedIndex.Fire) || CI.Equals(id, "wop.fc.zip") || CI.Equals(id, "wop.fc.adapter.zip") ||
@@ -17,29 +17,49 @@ static class PairBridge
         }
         catch { return false; }
     }
-    public static async Task<JsonObject> Run(OpenWt ctx, string op, string? packages = null, string? token = null)
+    public static async Task<JsonObject> Run(OpenWt ctx, string op, string? packages = null, string? token = null, Offer? trialOffer = null)
     {
-        Require(op is "status" or "preflight" or "install" or "preview-rollback" or "rollback" or "recover", "无效的配套操作");
+        Require(op is "status" or "prelaunch" or "preflight" or "install" or "preview-rollback" or "rollback" or "recover", "无效的配套操作");
         if (op == "recover") Require(Recovery(ctx), "未发现属于本程序的火控事务");
         ctx.Available(op == "recover");
-        if(ExistingPair.Present(ctx))
+        var installing = op is "preflight" or "install";
+        bool trial = installing ? trialOffer != null : op=="recover"
+            ? Parse<JsonObject>(TextFile(ctx.At("work/release-263.lock"),8192)).Str("version") is TrialAi.Version or "2.1.1" or "2.1.2"
+            : TrialAi.Current(ctx);
+        Require(trialOffer==null || installing && TrialAi.Supports(trialOffer),"测试版安装参数无效。");
+        if (trial)
+        {
+            await ctx.Fixes.RequireTrialBase(ctx,op=="recover");
+            if (installing)
+            {
+                Require(packages!=null && Directory.EnumerateFileSystemEntries(packages).Select(Path.GetFileName).ToHashSet().SetEquals(["wop.fc.zip","wop.fc.adapter.zip"]),"测试版安装文件不完整。");
+                foreach (var a in trialOffer!.Assets()) SignedIndex.VerifyFile(Inside(packages!,a.File),a);
+                if (ExistingPair.Present(ctx)) Require(TrialAi.Prior(ExistingPair.Validate(ctx).Str("version")),ExistingPair.Message);
+            }
+            else if (op!="recover") TrialAi.VerifyCurrent(ctx);
+        }
+        else if(ExistingPair.Present(ctx))
         {
             Require(op=="status",ExistingPair.Message);
             return ExistingPair.Validate(ctx);
         }
-        if(op=="recover") Require(!Parse<JsonObject>(TextFile(ctx.At("work/release-263.lock"),8192)).Str("version").StartsWith("2.",StringComparison.Ordinal),ExistingPair.Message);
-        var verified=op=="recover"?await Fixes.RecoveryOverlay(ctx):await Fixes.VerifiedOverlay(ctx);
+        if(!trial && op=="recover") Require(!Parse<JsonObject>(TextFile(ctx.At("work/release-263.lock"),8192)).Str("version").StartsWith("2.",StringComparison.Ordinal),ExistingPair.Message);
+        var verified=trial?new Dictionary<string,string>():op=="recover"?await Fixes.RecoveryOverlay(ctx):await Fixes.VerifiedOverlay(ctx);
         using var temp = new PrivateStage();
         var files = new List<FileStream>();
         try
         {
-            foreach (var name in new[] { "pair.py", "layout.py", "bridge.py", "pins.json" })
+            if (trial) TrialAi.Stage(temp,files);
+            else foreach (var name in new[] { "pair.py", "layout.py", "bridge.py", "pins.json" })
             {
                 var dst = temp.PathFor(name);
                 using var source = typeof(PairBridge).Assembly.GetManifestResourceStream("pair." + name) ?? throw new IOException("缺少内嵌配套工具 " + name);
                 var f = new FileStream(dst, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read);
                 files.Add(f); Fixes.StageHelper(name,source,f,verified); f.Flush(true);
             }
+            using var runtime=File.OpenRead(ctx.At("runtime/python/python.exe"));
+            if (trial) Require(Convert.ToHexStringLower(SHA256.HashData(runtime))==TrialAi.Python,"陆战 AI 运行环境已变化。");
+            ctx.Available(op=="recover");
             var start = new ProcessStartInfo(ctx.At("runtime/python/python.exe"))
             {
                 WorkingDirectory = ctx.Root,
@@ -60,6 +80,13 @@ static class PairBridge
             Require(output.Length > 0, "配套工具未返回结果 " + error[..Math.Min(error.Length, 360)]);
             var result = Parse<JsonObject>(output);
             if (op != "status") Require(process.ExitCode == 0 && result.Flag("ok"), result.Str("error") + " " + result.Str("message"));
+            if (trial && result.Flag("ok") && op!="recover")
+            {
+                string expected = op is "status" or "prelaunch" ? ExistingPair.Validate(ctx).Str("version") : TrialAi.Version;
+                Require(result.Str("version")==expected && result.Str("buildId")==Standalone.Target,"AI 服务版本不匹配。");
+                if(op is "status" or "prelaunch" or "install") TrialAi.VerifyCurrent(ctx);
+                if(op=="prelaunch") Require(result.Flag("paired") && result.Flag("canRollback"),"陆战 AI 尚未就绪。");
+            }
             if(op is "install" or "rollback" or "recover" && Fixes.Supported(ctx))await ctx.Fixes.Refresh(ctx,true);
             return result;
         }

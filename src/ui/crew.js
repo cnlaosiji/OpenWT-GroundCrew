@@ -123,8 +123,13 @@ function mirrorClick(k) {
   drawMirror();
   bridge.postMessage({ action: k, id: m.id, value: m.key });
 }
+let deferredInstallNotice = '';
 dlg.addEventListener('close', () => {
-  if (!dlg.open) leaveMirror();
+  if (!dlg.open) {
+    leaveMirror();
+    if (deferredInstallNotice) show(deferredInstallNotice);
+    deferredInstallNotice = '';
+  }
 });
 new MutationObserver(() => {
   if (mirrorView && !dlg.querySelector('.gc-mirror')) leaveMirror();
@@ -158,7 +163,7 @@ function crewOpen(resetProxy = false) {
       paused: ['继续下载', 'gc-download'],
       retry: ['重试下载', 'gc-download'],
       loading: ['暂停', 'gc-pause'],
-      ready: ['退出并更新', 'gc-ask'],
+      ready: ['退出、更新并重启', 'gc-ask'],
     }[s.phase];
   pop(
     '关于与更新',
@@ -198,6 +203,7 @@ function crewOpen(resetProxy = false) {
           crewPct(s) +
           '%</small>'
         : '') +
+      (s.installNotice ? '<small class="gc-error" role="alert">' + esc(s.installNotice) + '</small>' : '') +
       (s.description ? '<small class="gc-error">' + esc(s.description) + '</small>' : '') +
       (a ? '<div class="gc-notes">' + esc(a.notes || '本次发行未附说明。') + '</div>' : '') +
       '</div></div>' +
@@ -241,10 +247,43 @@ function proxyReply(reply) {
     !!reply.error,
   );
 }
+dlg.addEventListener('cancel', (e) => {
+  if (dlg.querySelector('.gc-confirm') && dlg.querySelector('[data-action="crew"]:disabled')) e.preventDefault();
+});
+function installStatus(box, message, pending = false, expired = false) {
+  box.querySelector('[role="status"]').textContent = message;
+  const ok = dlg.querySelector('[data-action="gc-install"]');
+  ok.disabled = pending || expired;
+  ok.textContent = pending ? '正在准备…' : '确认更新并重启';
+  for (const button of dlg.querySelectorAll('[data-action="crew"], [data-action="close"]'))
+    button.disabled = pending;
+}
 function updateCrew(s) {
+  const rejected = s.installNotice &&
+    (s.installNotice !== data.crew?.installNotice || s.installKey !== data.crew?.installKey);
   data.crew = s;
   $('#tools').innerHTML = crewTools(data.open ? 'owPrefs' : data.state ? 'settings' : 'folder');
-  if (dlg.open && (dlg.querySelector('.crew') || dlg.querySelector('.gc-confirm'))) crewOpen();
+  const box = dlg.open && dlg.querySelector('.gc-confirm');
+  if (box) {
+    if (s.phase === 'arming') {
+      installStatus(box, '正在准备更新，请等待地勤站自动重启。', true);
+    } else if (s.phase !== 'ready' || s.available?.version !== box.dataset.version ||
+               (s.available?.sha256 || '') !== box.dataset.digest) {
+      installStatus(box, s.installNotice || s.description || '更新状态已变化，本次未更新。请返回检查更新。', false, true);
+    } else if (rejected) {
+      box.dataset.key = s.installKey || '';
+      installStatus(box, s.installNotice);
+    } else if ((s.installKey || '') !== box.dataset.key) {
+      installStatus(box, '更新文件已刷新，请返回重新确认。', false, true);
+    }
+    // An unchanged ready notification must never replace a pending confirmation.
+    return;
+  }
+  if (dlg.open && dlg.querySelector('.crew')) crewOpen();
+  else if (rejected) {
+    if (dlg.open) deferredInstallNotice = s.installNotice;
+    else show(s.installNotice);
+  }
 }
 function crewClick(k) {
   if (k.startsWith('gc-mirror-')) {
@@ -268,16 +307,38 @@ function crewClick(k) {
     post(k, { value });
     return true;
   }
+  if (k === 'gc-install') {
+    const box = dlg.open && dlg.querySelector('.gc-confirm');
+    if (!box || dlg.querySelector('[data-action="gc-install"]').disabled) return true;
+    if (busy) {
+      installStatus(box, '其他操作正在进行，本次未更新。请稍后重试。');
+      return true;
+    }
+    if (data.crew.phase !== 'ready' || box.dataset.version !== data.crew.available?.version ||
+        box.dataset.digest !== (data.crew.available?.sha256 || '') || box.dataset.key !== (data.crew.installKey || '')) {
+      installStatus(box, '更新状态已变化，本次未更新。请返回检查更新。', false, true);
+      return true;
+    }
+    installStatus(box, '正在确认更新，请稍候。', true);
+    try { post(k, { id: box.dataset.key }); }
+    catch { installStatus(box, '未能发送更新请求，请稍后重试。'); }
+    return true;
+  }
   if (k === 'gc-ask') {
+    if (!dlg.open || !dlg.querySelector('.crew') || data.crew.phase !== 'ready' || !data.crew.available) return true;
     pop(
-      '退出并更新地勤站',
+      '退出、更新并重启地勤站',
       '<div class="gc-confirm">将从 v' +
         esc(data.crew.current) +
         ' 更新到 v' +
         esc(data.crew.available.version) +
-        '。<br>地勤站将退出，在同目录保留旧版备份并检查新版界面。检查失败时自动恢复。更新后请重新打开地勤站。<br>保留现有配置，游戏和模组不变。</div>',
-      btn('确认退出并更新', 'gc-install', 'btn red') + btn('返回', 'crew'),
+        '。<br>地勤站将退出并备份旧版。新版检查通过后会自动重启地勤站，请勿重复打开。检查失败会尝试恢复旧版。<br>只更新地勤站，不会启动游戏或更改模组。<p role="status" aria-live="polite"></p></div>',
+      btn('确认更新并重启', 'gc-install', 'btn red') + btn('返回', 'crew'),
     );
+    const box = dlg.querySelector('.gc-confirm');
+    box.dataset.key = data.crew.installKey || '';
+    box.dataset.version = data.crew.available.version;
+    box.dataset.digest = data.crew.available.sha256 || '';
     return true;
   }
   if (k === 'gc-autodownload') post(k, { on: !data.crew.autoDownload });

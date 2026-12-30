@@ -495,7 +495,7 @@ function centerPage() {
     : h.bound
       ? h.checkState === 'idle'
         ? '选择离线目录或检查社区更新。'
-        : h.status
+        : h.checkState === 'missing' ? '在线模组请前往社区精选' : h.status
       : '未绑定目录公钥，当前只显示本地模组和配套诊断。';
   return (
     '<section class="market"><div class="hub-source">' +
@@ -503,17 +503,33 @@ function centerPage() {
     '<span>' +
     esc(source) +
     '</span>' +
+    (h.checkState === 'missing' ? action('前往社区精选', 'featured', false, 'btn red') : '') +
     action('刷新状态', 'hubStatus', locked(), 'link') +
     '</div>' +
     '<div class="au-choices">' +
     patchShelf() +
     featuredEntrance() +
+    builtinAi(h) +
     '</div>' +
     '<div class="hub-bar"><div id="hub-tabs"></div><input type="search" id="hub-find" placeholder="搜索名称、作者或 ID" value="' +
     esc(hubQuery) +
     '" maxlength="100"></div>' +
     '<div id="hub-list"></div><div id="hub-batch"></div></section>'
   );
+}
+function builtinAi(h) {
+  if (data.open.buildId !== '2.63.0.32-9501ac2dfa2269b3') return '';
+  const row = h.rows.find(r => r.id === 'wop.fc' && r.installed);
+  const version = row?.version || h.pair?.version || '';
+  const newer = /^2\./.test(version);
+  const on = !newer && version === '1.3.1' && h.pair?.paired && h.pair.enabled;
+  const failed = h.pair && !h.pair.ok;
+  if (newer) return '<div class="builtin-fire">' + ic('box') + '<strong>陆战 AI ' + esc(version) + (version === '2.1.3' ? ' · 测试版' : '') +
+    '</strong><span>' + (failed ? '请检查状态' : row?.enabled ? '已启用' : row?.enabled === false ? '已停用' : '已保留') + '</span></div>';
+  const status = failed ? '请检查状态' : on ? '已启用' : row ? '未启用' : '默认关闭';
+  return '<div class="builtin-fire">' + ic('box') + '<strong>内置陆战 AI 1.3.1</strong><span>' +
+    status + '</span>' + (action(on ? '停用' : '启用', 'hubBuiltinAi:' + (on ? 'off' : 'on'),
+    locked() || failed || !h.bound || !h.pair, on ? 'btn' : 'btn red')) + '</div>';
 }
 function hubActive(r, h) {
   if (!r.installed) return '未安装';
@@ -657,6 +673,10 @@ function handleCenter(cmd, id) {
   if (!cmd.startsWith('hub')) return false;
   const h = data.open.center,
     r = h.rows[Number(id)];
+  if (cmd === 'hubBuiltinAi') {
+    if (!locked() && ['on','off'].includes(id)) post(cmd, {on:id==='on'});
+    return true;
+  }
   if (cmd === 'hubAi') {
     const active = h.pair?.controls?.[id];
     if (!locked() && typeof active === 'boolean') post(cmd, {id, on:!active});

@@ -70,6 +70,7 @@ static class ExistingPair
     }
     internal static async Task BeforeLaunch(OpenWt ctx)
     {
+        if (TrialAi.Current(ctx)) await PairBridge.Run(ctx,"prelaunch");
         var state=Validate(ctx);
         await ctx.Fixes.Refresh(ctx,true);
         ctx.Fixes.VerifyHistoricalState(state.Str("version"));

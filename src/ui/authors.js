@@ -65,7 +65,7 @@ function authorPage() {
     '</div><div id="au-list"></div><div class="au-footer">' +
     ic('info') +
     (s.offline ? '离线预览 · 未联网核对 · 非团队签名' : '作者目录 · 非团队签名') +
-    '　·　仅保存，不安装</div></section>'
+    '　·　支持直接安装的模组会显示「安装」</div></section>'
   );
 }
 function authorMirror({ link, provider }, prefix) {
@@ -99,9 +99,20 @@ function authorCard(m) {
     prefix = source ? 'featured' : 'author',
     offline = !source && authorShelf.offline;
   const canDownload = !offline && /^[a-f0-9]{32}$/.test(m.downloadKey);
+  const direct = !offline && /^[a-f0-9]{32}$/.test(m.installKey);
+  const row = direct && data.open.center?.rows?.find(r => r.id === m.id && r.installed);
+  const trial = direct && m.version === '2.1.3';
+  const installed = row && row.version === m.version && (data.open.center?.pair?.paired || trial);
+  const needsPatch = trial && data.open.fixes?.installedVersion !== '0.1.8';
+  const protectedAI = row && /^2\./.test(row.version) && !installed && !(trial && ['2.1.1','2.1.2'].includes(row.version));
+  const label = protectedAI ? '保留当前版本' : installed ? (row.enabled === false ? '已停用' : '已安装') :
+    !match ? '构建不匹配' : locked() ? '请先结束当前任务' : needsPatch ? '前往游戏版本补丁' :
+    trial ? row ? '升级到测试版' : '安装测试版' : '安装';
+  const install = direct ? action(label, needsPatch ? 'patches' : prefix + '-install:' + m.installKey,
+    !!(protectedAI || installed || !match || locked()), 'btn red') : '';
   const download = btn(
     '<span><strong>' +
-      (offline ? '已在本地' : '下载 Mod') +
+      (offline ? '已在本地' : direct ? '保存到文件夹' : '下载 Mod') +
       '</strong><bdi>' +
       hubBytes(m.bytes) +
       '</bdi></span>' +
@@ -114,9 +125,9 @@ function authorCard(m) {
   return (
     '<article class="au-card"><div class="au-title"><h3><bdi>' +
     authorText(m.name) +
-    '</bdi></h3><span>v' +
-    authorText(m.version) +
-    '</span><span class="au-state ' +
+    '</bdi></h3>' +
+    (trial && m.name.includes(m.version) ? '' : '<span>v' + authorText(m.version) + '</span>') +
+    '<span class="au-state ' +
     (match ? 'match' : '') +
     '">' +
     (!build ? '未识别构建' : match ? '构建匹配' : '构建不匹配') +
@@ -137,7 +148,7 @@ function authorCard(m) {
       ? '<p class="au-reason"><strong>推荐理由</strong><bdi>' + authorText(source.reason) + '</bdi></p>'
       : '') +
     '<p class="au-desc" dir="auto">' +
-    authorText(m.description) +
+    authorText(trial ? '仅适用于普通陆历。请先安装综合补丁 0.1.8。可分别开启火控调优和陆历指挥与近战。' : direct ? '调整陆战 AI 的观察、遮挡判断和行进间射击。安装时自动校验并备份。' : m.description) +
     '</p>' +
     '<div class="au-meta">API ' +
     authorText(m.apiVersion) +
@@ -152,6 +163,7 @@ function authorCard(m) {
         '</bdi></div>'
       : '') +
     '<div class="au-links">' +
+    install +
     download +
     mirrors +
     '</div></article>'
@@ -208,7 +220,7 @@ function authorClick(cmd, id) {
   else if (
     (cmd === 'author-open' ||
       cmd === 'author-profile' ||
-      (cmd === 'author-download' && !authorShelf.offline)) &&
+      (['author-download', 'author-install'].includes(cmd) && !authorShelf.offline)) &&
     /^[a-f0-9]{32}$/.test(id)
   )
     post(cmd, { id });

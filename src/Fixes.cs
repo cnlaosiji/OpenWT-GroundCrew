@@ -249,6 +249,26 @@ sealed class Fixes : IDisposable
             release.Files[2].Length == parts[2].Length && Convert.ToHexStringLower(SHA256.HashData(parts[2])) == release.Files[2].Hash, "已安装补丁与签名记录不符。");
         return WithDetails(release, parts[2]);
     }
+    internal async Task RequireTrialBase(OpenWt ctx, bool recovering = false)
+    {
+        const string sha="b1137ea69c56b0a4a02864e6ad092233c9c29fa30e051b04c1de1cc90ee30f32";
+        const string message="请先在「游戏版本补丁」安装综合补丁 0.1.8。";
+        Require(Supported(ctx),message);
+        if (!recovering)
+        {
+            await Refresh(ctx,true);
+            Require(installed==true && installedRelease?.Version=="0.1.8" && installedCatalog==sha,message);
+            return;
+        }
+        Require(InstalledCatalog(ctx,"0.1.8")==sha,message);
+        var bytes=CrewRelease.Bounded(ctx.At("work/"+Station.CumulativeId+"/"+sha+".bundle"),2<<20);
+        var parts=JsonSerializer.Deserialize<byte[][]>(bytes);
+        Require(parts is [not null,not null,not null],"补丁备份不完整。");
+        using var bundle=new FixesTransport.Lease(parts!,false,false,default);
+        var release=FixesTransport.LocalRelease(bundle.Folder);
+        Require(release.Version=="0.1.8" && release.Files[0].Hash==sha,message);
+        Match(await Invoke(ctx,"check",bundle.Folder),release);
+    }
     internal void VerifyHistoricalState(string version)
     {
         if(version is "2.1.2" or "2.1.3"){
@@ -492,6 +512,7 @@ sealed class Fixes : IDisposable
         var after = install ? candidate!.Targets : Array.Empty<string>();
         var afterCatalog = install ? candidate!.Files[0].Hash : "";
         var afterSchema = install ? candidate!.Schema : 0;
+        Require(!TrialAi.Current(ctx),"请先在更新中心回退陆战 AI 测试版，再更改综合补丁。");
         ExistingPair.RequireMutable(ctx);
         var target = install ? candidateVersion : "";
         var verb = !install ? "回退" : installed == true ? "升级" : "安装";

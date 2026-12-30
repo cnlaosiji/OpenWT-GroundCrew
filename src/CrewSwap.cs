@@ -25,10 +25,10 @@ static class CrewSwap
         Require(Path.IsPathFullyQualified(root) && !root.StartsWith(@"\\") && new DriveInfo(Path.GetPathRoot(root)!).DriveType == DriveType.Fixed, "自更新需要本地固定磁盘");
         for (var d = new DirectoryInfo(root); d != null; d = d.Parent) Plain(d.FullName);
     }
-    static Process Start(string file, string option)
+    static Process Start(string file, string? option)
     {
-        var info = new ProcessStartInfo(file) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(file)! };
-        info.ArgumentList.Add(option);
+        var info = new ProcessStartInfo(file) { UseShellExecute = false, CreateNoWindow = option != null, WorkingDirectory = Path.GetDirectoryName(file)! };
+        if (option != null) info.ArgumentList.Add(option);
         return Process.Start(info) ?? throw new IOException("无法启动更新进程");
     }
     static string DigestStream(Stream content)
@@ -115,10 +115,12 @@ static class CrewSwap
             status=Path.Combine(root,"test-profile","groundcrew-result.json");
 #endif
             string outcome = "failed", message = "更新未完成";
+            Mutex? gate = null;
+            bool first = false;
             try
             {
                 Require(parent.WaitForExit(60000), "原启动器仍在运行，已取消更新");
-                using var gate = new Mutex(true, CrewUpdate.Gate, out bool first);
+                gate = new Mutex(true, CrewUpdate.Gate, out first);
                 Require(first, "启动器已重新打开，本次更新已取消");
                 CheckPath(dir.FullName); Plain(target);
                 Require(Hash(target) == original, "原启动器在下载后被更改");
@@ -149,8 +151,44 @@ static class CrewSwap
                 }
             }
             catch (Exception e) { message = "地勤站更新失败：" + e.Message + "。备份在 " + dir.Name; }
-            Atomic(status, new { outcome, message, backup = dir.Name, original, target = item.Version });
-            return outcome == "installed" ? 0 : 4;
+            // Persist the final outcome before handing the ordinary instance slot back.
+            void SaveResult() => Atomic(status, new { outcome, message, backup = dir.Name, original, target = item.Version });
+            try { SaveResult(); }
+            finally
+            {
+                if (first) gate!.ReleaseMutex();
+                gate?.Dispose();
+            }
+            if (outcome != "installed") return 4;
+#if GROUND_LAB
+            // Existing lab cycles can validate real signed EXEs. Never open their normal UI.
+            string allow = Path.Combine(root, "mock", "isolated.restart");
+            if (!File.Exists(allow) || File.ReadAllText(allow).Trim() != item.Sha256) return 0;
+#endif
+            // Relaunch is a one-shot convenience, outside the replacement / rollback block.
+            // No forwarded arguments, no shell, no stored path and no automatic retry.
+            try
+            {
+                CheckPath(root);
+                Plain(target);
+                if (Mutex.TryOpenExisting(CrewUpdate.Gate, out var active))
+                {
+                    active.Dispose();
+                    return 0;
+                }
+                // The update lock is gone. Recheck the final bytes under a short read
+                // handle so a different executable cannot take their place at launch.
+                using var final = File.OpenRead(target);
+                item.VerifyAsset(final, CrewUpdate.Current);
+                item.VerifyProduct(target);
+                using var launched = Start(target, null);
+            }
+            catch (Exception)
+            {
+                message = "已更新至 v" + item.Version + "，未能自动重启。请从原位置打开地勤站。";
+                SaveResult();
+            }
+            return 0;
         }
         catch { return 3; }
     }

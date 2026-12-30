@@ -90,7 +90,7 @@ sealed class OpenWt(Game game, string? testSettings = null)
         try
         {
             Library = await Tool(ModTool, ["library"]);
-            if (ExistingPair.Present(this)) Notice = ExistingPair.Message;
+            if (ExistingPair.Present(this) && !TrialAi.Current(this)) Notice = ExistingPair.Message;
             if (Library.Str("summary").Contains("Unverified mode GUI source")) Notice = Diagnostic(Library.Str("summary"));
             foreach (var m in Library.Rows("mods"))
             {
@@ -159,7 +159,10 @@ sealed class OpenWt(Game game, string? testSettings = null)
         Require(tool is ModTool or DeltaTool && args.Length > 0, "不支持的 OpenWT 工具");
         if (tool == ModTool) FirstTest.CheckNative(args);
         if (args[0] is not ("library" or "sniff" or "preview" or "explain" or "status" or "export"))
-            ExistingPair.RequireMutable(this);
+        {
+            if (TrialAi.Current(this) && tool==ModTool && args[0]!="install") TrialAi.VerifyCurrent(this);
+            else ExistingPair.RequireMutable(this);
+        }
         Available(args[0] == "recover");
         var psi = new ProcessStartInfo(At("runtime/python/python.exe"))
         {
@@ -190,10 +193,10 @@ sealed class OpenWt(Game game, string? testSettings = null)
         Require(inputs.Length is > 0 and <= 128, "每次请选择 1 到 128 个来源");
         var paths = inputs.Select(p => CI.Equals(Path.GetFileName(p), "mod.json") ? Path.GetDirectoryName(p)! : p).Distinct(CI).ToArray();
         Require(paths.All(p => Path.IsPathFullyQualified(p) && (Directory.Exists(p) || new[] { ".zip", ".rar", ".7z" }.Contains(Path.GetExtension(p), CI))), "仅支持目录、mod.json、ZIP、7z 和 RAR");
-        Require(!paths.Any(p => PairBridge.Protected(Path.GetFileName(p))), "火控必须使用更新中心的双包预览，不能单独导入。");
+        Require(!paths.Any(p => PairBridge.Protected(Path.GetFileName(p))), "请前往「更新中心 → 社区精选」安装陆战 AI。");
         var res = await Tool(ModTool, ["sniff", .. paths]);
         Require(!res.Rows("items").Any(i => FirstTest.Protected(i.Str("id"))), FirstTest.ReadOnly);
-        Require(!res.Rows("items").Any(i => PairBridge.Protected(i.Str("id"))), "识别到配套火控，请使用更新中心。");
+        Require(!res.Rows("items").Any(i => PairBridge.Protected(i.Str("id"))), "请前往「更新中心 → 社区精选」安装陆战 AI。");
         Require(!res.Rows("items").Any(i => Center.IsPatch(i.Str("id"))), "请在版本补丁分区使用签名目录，而非单独的 ZIP。");
         if(requireAll){
             var items=res.Rows("items").ToArray();

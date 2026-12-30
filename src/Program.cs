@@ -229,7 +229,13 @@ sealed partial class Shell : Window
 #if STATION_ISOLATED || CATALOG_TEST || GROUND_LAB
                 Send(new{type="author-state",featured=c.Action.StartsWith("featured-",StringComparison.Ordinal),error="隔离测试版不访问外部仓库。"});
 #else
-                if (open != null) await AuthorAction(c, token);
+                if (open != null && c.Action is "author-install" or "featured-install")
+                {
+                    var shelf = c.Action == "featured-install" ? community : authors;
+                    message = await InstallFire(open, shelf.ResolveInstall(c), token);
+                    if (IsLoaded) Display(message);
+                }
+                else if (open != null) await AuthorAction(c, token);
 #endif
                 return;
             }

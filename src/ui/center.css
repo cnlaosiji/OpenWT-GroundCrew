@@ -303,3 +303,11 @@
 .fix-shelf small{white-space:normal;overflow-wrap:anywhere}
 .fixes .fix-summary{line-height:1.55}
 .fixes .fix-summary+.patch-lane{margin-top:.85em}
+
+.builtin-fire {
+  grid-column:1/-1; display:flex; align-items:center; gap:.8em; min-height:3.2em;
+  padding:.45em 1em; color:#e2eaf1; background:#162331d9; border:1px solid #607d964f; border-radius:6px;
+}
+.builtin-fire span { color:#b6cbdc; margin-right:auto }
+.builtin-fire .btn { padding:.33em 1.65em; min-height:2em }
+.builtin-fire svg { height:1.2em; width:1.2em; color:#a8c5de }
