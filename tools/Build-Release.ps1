@@ -13,7 +13,7 @@ Assert-SourceHash 'trust/trial.json' 'cf92f0f3416a83ef254303124a4317973818161c90
 Assert-SourceHash 'trust/trial.json.sig' '1d5ae84db328a1cd78deeeca0aa12300c2f689860ff3f18d611ec5029dc97e14'
 Assert-SourceHash 'trusted-fire/wop.fc.zip' '74cf5b388e58a5cde1ec262d556e5e01f45dff297f88e0b02d9a9759eecf62fb'
 Assert-SourceHash 'trusted-fire/wop.fc.adapter.zip' '51bd84b43a98e2586d7ddd74725c3212ab8eac361f2e8c523f427ed4c4c8b215'
-Assert-SourceHash 'scripts/ai213/trust.json' 'a4aab79af060998a41a26cf71094b27e7add53a3ff1a4b80140596bffa098858'
+Assert-SourceHash 'scripts/ai213/trust.json' '6e7fae84e677bfd0a4f2abf7700c8d2b61b25f22119cd0152f31885a54ab8d68'
 $service=Get-Content "$src/scripts/ai213/trust.json" -Raw|ConvertFrom-Json
 if (@(Get-ChildItem "$src/scripts/ai213" -File).Count -ne 10){throw 'unexpected service files'}
 foreach($file in $service.files.psobject.Properties){ Assert-SourceHash ("scripts/ai213/"+$file.Name) $file.Value }
@@ -57,7 +57,7 @@ try{
  & $Dotnet @argList
  if($LASTEXITCODE){throw 'Release build failed'}
  $exe="$build/out/WOPLauncher.exe"
- if((Get-Item $exe).VersionInfo.FileVersion -ne '0.7.7.0'){throw 'Wrong version'}
+ if((Get-Item $exe).VersionInfo.FileVersion -ne '0.7.8.0'){throw 'Wrong version'}
  $page=Get-Content 'ui/generated.html' -Raw
  if($page -match 'data:image/(png|jpeg|avif|webp)|art-local|GC_ART_DIR'){throw 'Unexpected static game art'}
  New-Item -ItemType Directory -Path "$out/notices" |Out-Null

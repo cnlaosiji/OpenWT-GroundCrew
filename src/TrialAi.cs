@@ -5,7 +5,7 @@ namespace Wop;
 static class TrialAi
 {
     public const string Version = "2.1.3";
-    const string Trust = "a4aab79af060998a41a26cf71094b27e7add53a3ff1a4b80140596bffa098858";
+    const string Trust = "6e7fae84e677bfd0a4f2abf7700c8d2b61b25f22119cd0152f31885a54ab8d68";
     public const string Python = "3adbbf2af609e206e3ca18cd55fc7c4b52f5c8bb8218dd99fd5a9e50d7a193cd";
     static readonly string[] Files = ["pair.py","quick.py","engine.py","display.py","layout.py","bridge.py",
         "pins.json","artifacts.json","roster.delta.json","trust.json"];

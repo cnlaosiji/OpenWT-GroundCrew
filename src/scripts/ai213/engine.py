@@ -1086,6 +1086,126 @@ def error_code(e):
     if isinstance(e,(ValueError,TypeError,KeyError,zipfile.BadZipFile)):return 'invalid_data'
     return 'io_error' if isinstance(e,OSError) else 'internal_error'
 
+# Launch-only proof. No replay of uninstalled packages and no write plan.
+def strict_object(data):
+    def unique(items):
+        obj=dict(items)
+        need(len(obj)==len(items),'配置或注册表包含重复键')
+        return obj
+    def invalid(value):
+        raise ValueError('配置或注册表数字无效')
+    return json.loads(data.decode('utf-8-sig'),object_pairs_hook=unique,parse_constant=invalid)
+
+def same_json(a,b):
+    return json.dumps(a,sort_keys=True,allow_nan=False)==json.dumps(b,sort_keys=True,allow_nan=False)
+
+def validate_options(root):
+    p=root/'Mod/settings/wop.fc.json'
+    if not os.path.lexists(p):return {}
+    assert_file(p)
+    values=strict_object(read(p,1<<20))
+    need(type(values)==dict and not set(values)-{'fireControl','command'} and
+         all(type(x)==bool for x in values.values()),'AI 配置项异常')
+    return values
+
+def reason_for(result):
+    if result.get('launchAllowed') or result.get('state')=='not_installed':return 'ok'
+    state=result.get('state')
+    msg=result.get('rollbackReason') or result.get('message','')
+    if state in ('busy','session_busy','recovery_required'):return 'busy'
+    if state in ('conflict','inactive'):return 'conflict'
+    if state in ('registry_pending','missing_receipt'):return 'registry' if state=='registry_pending' else 'receipt'
+    if state in ('cache_invalid','mount_unknown'):return 'cache'
+    for code,keys in [
+          ('access',('Permission denied','WinError 5]','WinError 32]','拒绝访问','被占用')),
+          ('patch',('综合补丁','补丁目标','groundcrew.fixes.','补丁回执','补丁备份')),
+          ('backup',('备份','历史备份')),
+          ('receipt',('回执','安装记录','安装证据','事务记录','安装结果','历史桥接','初始状态')),
+          ('selection',('其他模组或设置',)),
+          ('config',('配置','设置','config.json')),
+          ('registry',('注册表','registry.json','原生清单')),
+          ('identity',('配套','适配器','编队','合成器','本地包','主包','策略'))]:
+        if any(x in msg for x in keys):return code
+    if state in ('upstream_changed','build_mismatch','runtime_required','offline'):return 'build'
+    if state in ('unsupported_install','adapter_conflict','missing_adapter','unknown_package','missing_mod'):return 'identity'
+    return 'unknown'
+
+def current_only(root,raw,mgr,doc,rows):
+    # Host/build/patch verification and registry sync precede this check.
+    # Only the pinned AI, optionally with the known notice package, may run.
+    loaded=set(doc['loaded'])
+    if loaded-{OWNER,NOTICE} or doc.get('conflicts'):return None
+    version,saved,installed=install_history(root,raw)
+    if version!=VERSION or json.loads(read(root/(FIXSTORE+'installed.json')))['version']!='0.1.8':
+        return None
+    if not all(digest(raw[k])==installed[k] for k in PATHS if k not in (CONFIG,REG)):
+        return None
+    if not all(re.fullmatch('[0-9a-f]{64}',installed[k]) for k in (CONFIG,REG)):
+        return None
+    prior=strict_object(saved[CONFIG]) if saved[CONFIG] else {'apiVersion':1,'enabled':{}}
+    old=prior['enabled']
+    original={**prior,'enabled':{**old,OWNER:old.get(OWNER,True)}}
+    if sha(encoded(original))!=installed[CONFIG]:return None
+    cfg=mgr.loader.config(root)
+    if (not same_json(cfg,strict_object(raw[CONFIG])) or
+        not same_json({**cfg,'enabled':original['enabled']},original) or
+        set(cfg)-{'apiVersion','enabled','loadOrder','conflictResolutions','compatMode','presets'}):
+        return None
+    switches=cfg['enabled']
+    if switches.get(OWNER) is not active(doc):return None
+    if any(type(v)!=bool or v!=(k in loaded) for k,v in switches.items()):return None
+    if not same_json(strict_object(raw[REG]),doc) and not inert_report(root,raw,doc,mgr):
+        return None
+    options=validate_options(root)
+    if OWNER in loaded:
+        expected={'fireControl':True,'command':True,**options}
+        if not same_json(doc['modSettings'][OWNER]['values'],expected):return None
+    sources=mgr.sources_for(root)
+    seen=set()
+    for entry in rows:
+        name=entry['id']
+        if name in seen or entry.get('enabled')!=(name in loaded):return None
+        seen.add(name)
+        if entry.get('missing'):
+            if name in (OWNER,NOTICE) or switches.get(name) is not False:return None
+            continue
+        if entry.get('error'):return None
+        key=entry['source']
+        if key not in sources:return None
+        path=sources[key]
+        if path.parent!=root/'Mod' or path.name!=key:return None
+        assert_file(path)
+        if name==OWNER:
+            if key!=MOD or entry.get('version')!=VERSION:return None
+        elif name==NOTICE:
+            if key!=NOTICE_ZIP or notice_hash(root) not in NOTICE_PINS:return None
+        elif entry.get('_backendScripts') or entry.get('enabled'):return None
+    if OWNER not in seen or not set(switches)<=seen:return None
+    # A second, cold native preview cannot inherit stale registration data.
+    # Only inactive resource history may differ. Every loaded field, digest,
+    # script owner, conflict, catalog entry and activation must still agree.
+    cold,checks,_=mgr.preview(root,sources=sources,settings=cfg,isolated=True)
+    verify_preview(mgr,cold,checks)
+    if cold.get('conflicts') or not same_json({**doc,'missingResources':{}},{**cold,'missingResources':{}}):
+        return None
+    missing=doc['missingResources']
+    historical=strict_object(saved[REG]) if saved[REG] else {}
+    known={**historical.get('resources',{}),**historical.get('missingResources',{})}
+    for rid,item in cold['missingResources'].items():
+        if rid not in missing:return None
+    for rid,item in missing.items():
+        if same_json(cold['missingResources'].get(rid),item):continue
+        owner=item.get('owner')
+        if (owner in (OWNER,NOTICE,'core') or owner in loaded or not mgr.loader.mod_graph.valid(owner)
+            or rid in doc['resources'] or doc.get('reverse',{}).get(rid)):return None
+        if not (same_json(known.get(rid),item) or independent_resource(mgr,owner,rid,item)):return None
+    if (local_files(root)!=raw or validate_options(root)!=options or sources!=mgr.sources_for(root)
+        or encoded(native_view(mgr,root,sources,cfg))!=encoded(doc) or os.path.lexists(root/LOCK)):
+        return None
+    protected(root)
+    return 'nativeCurrent'
+
+
 def inspect_status(root):
     out=fields()
     try:
@@ -1138,9 +1258,16 @@ def inspect_status(root):
             issue,invalid=conflicts(mgr,doc,rows)
             if issue or invalid:
                 return finish(out,'conflict','模组组合存在冲突或无效包，需先在原生管理器处理。',conflict=str(issue)[:500],invalidMods=invalid[:20])
+            out.update(otherEnabledCount=len(set(doc['loaded'])-{OWNER}),
+                       otherDisabledCount=sum(1 for r in rows if r.get('id')!=OWNER and not r.get('enabled') and not r.get('missing')),
+                       missingResourceCount=len(doc['missingResources']))
+            if kind=='paired':
+                validate_options(root)
+                strict_object(raw[CONFIG])
+                strict_object(raw[REG])
             synced=bool(raw[REG]) and json.loads(raw[REG])==doc
             if kind=='paired' and not synced and raw[REG] and inert_report(root,raw,doc,mgr):
-                reason=independent_launch(root,raw,mgr,doc,rows)
+                reason=independent_launch(root,raw,mgr,doc,rows) or current_only(root,raw,mgr,doc,rows)
                 if reason:
                     out.update(launchProof=reason,selectionVerified=True,rollbackReason='其他模组或设置已变化，已保留现状')
             if kind in PAIRED and synced:
@@ -1149,7 +1276,7 @@ def inspect_status(root):
                     out['canRollback']=True
                 except (OtherSelection,ConfigForm) as e:
                     out['rollbackReason']=str(e)
-                    reason=independent_launch(root,raw,mgr,doc,rows)
+                    reason=independent_launch(root,raw,mgr,doc,rows) or current_only(root,raw,mgr,doc,rows)
                     if reason:
                         out['launchProof']=reason
                         out['selectionVerified']=True
@@ -1202,6 +1329,7 @@ def main():
         with contextlib.redirect_stdout(sys.stderr):
             if args.action in ('status','prelaunch'):
                 result=inspect_status(args.root)
+                result['reasonCode']=reason_for(result)
                 if args.action=='prelaunch':
                     need(result['ok'] and result['state'] in ('not_installed','pending','disabled','ready','legacy')
                          and (not result['installed'] or result['launchAllowed']),
@@ -1214,7 +1342,11 @@ def main():
                               'preview-rollback':'回退预检通过。','rollback':'已回退到安装前状态。','recover':'恢复检查完成。'}[args.action])
                 result.update(operation)
     except Exception as e:
+        earlier=locals().get('result',{})
         result=finish(fields(),error_code(e),str(e)[:500] or '操作失败',error=True,installed=None,enabled=None,paired=None)
+        for k in ('reasonCode','otherEnabledCount','otherDisabledCount','missingResourceCount'):
+            if k in earlier:result[k]=earlier[k]
+        result.setdefault('reasonCode',reason_for(result))
     print(json.dumps(result,ensure_ascii=False))
     if not result['ok']:raise SystemExit(1)
 if __name__=='__main__':main()

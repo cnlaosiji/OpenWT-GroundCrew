@@ -243,7 +243,7 @@ sealed partial class LaunchDiagnostics
         sb.AppendLine("操作  "+Action);
         if(loggedAt.HasValue||mode!=Mode.History)sb.AppendLine("检查时间  "+(loggedAt??began).ToString("yyyy-MM-dd HH:mm:ss zzz"));
         sb.AppendLine("阶段  "+StageName);
-        if(Stage==Phase.Pair) sb.AppendLine(Versions);
+        if(Stage==Phase.Pair) { sb.AppendLine(Versions); sb.AppendLine(PairSummary); }
         sb.AppendLine("结果  "+result);
         if(exit.HasValue)sb.AppendLine("退出码  "+exit.Value);
         if(missingClient)sb.AppendLine("未检测到客户端启动");

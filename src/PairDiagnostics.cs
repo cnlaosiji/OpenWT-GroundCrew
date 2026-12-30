@@ -17,12 +17,40 @@ sealed partial class LaunchDiagnostics
         if(version is "2.0.1" or "2.1.0" or "2.1.1" or "2.1.2" or "2.1.3") aiLabel="已安装 v"+version;
     }
     string Versions => $"综合补丁 {patchLabel} · 陆战 AI {aiLabel}";
+    string PairSummary = "其他模组状态  未核实";
+    static Issue? PairReason(string code) => code switch
+    {
+        "access" => new("pair-access","AI 检查无法访问所需文件。","检查文件占用和目录读写权限，再点「环境检查」。"),
+        "busy" => new("pair-busy","游戏或更新任务仍在运行。","等待任务结束后重试，有恢复提示时请先完成恢复。"),
+        "build" => new("pair-build","当前游戏构建与 AI 配套要求不符。","核对所选游戏目录和 OpenWT 版本。"),
+        "patch" => new("pair-patch","AI 所需的综合补丁未通过校验。","请在「游戏版本补丁」刷新本地状态。"),
+        "identity" => new("pair-identity","AI 文件与已安装版本不匹配。",Preserve),
+        "receipt" => new("pair-receipt","AI 安装记录未通过核验。",Preserve),
+        "backup" => new("pair-backup","无法核实 AI 安装前的备份。",Preserve),
+        "config" => new("pair-config","模组配置与安装记录不符。",Preserve),
+        "registry" => new("pair-registry","模组加载记录与当前组合不符。",Refresh),
+        "selection" => new("pair-selection","模组组合发生变化，未能核实启动条件。",Preserve),
+        "conflict" => new("pair-conflict","存在冲突或无效的模组。","请在「模组管理」查看冲突详情，再点「环境检查」。"),
+        "cache" => new("pair-cache","当前模组的合成缓存未通过检查。",Refresh),
+        _ => null
+    };
+    void Summary(JsonObject r)
+    {
+        static int? Count(JsonNode? item) =>
+            item is JsonValue v && v.TryGetValue<int>(out int n) && n is >=0 and <=1000000 ? n : null;
+        if (Count(r["otherEnabledCount"]) is int on && Count(r["otherDisabledCount"]) is int off &&
+            Count(r["missingResourceCount"]) is int missing)
+            PairSummary=$"其他模组  已加载 {on} · 已停用 {off}\n缺失资源记录  {missing}（含历史记录）";
+    }
     string PairLocation => Part switch
     {
         PairPart.Patch => "复核综合补丁",
         PairPart.Identity => "核对 AI 文件与安装回执",
         PairPart.StageTools => "准备 AI 检查工具",
         PairPart.Service => "执行 AI 启动前检查",
+        PairPart.ServiceResult when first?.Code is "pair-selection" or "pair-conflict" => "核对模组组合",
+        PairPart.ServiceResult when first?.Code=="pair-cache" => "核对合成缓存",
+        PairPart.ServiceResult when first?.Code=="pair-identity" => "核对 AI 文件",
         PairPart.ServiceResult when first?.Code is "pair-mod-state" or "pair-config" or "pair-backup" => "核对 AI 回退记录",
         PairPart.ServiceResult when first?.Code=="pair-registry" => "核对模组加载记录",
         PairPart.ServiceResult => "AI 检查工具返回结果",
@@ -37,14 +65,18 @@ sealed partial class LaunchDiagnostics
     {
         // 0.7.6 folds several prelaunch failures into invalid_data. Narrow
         // that code only for the exact response of the pinned service.
-        if(r.Str("id")!=SignedIndex.Fire || r.Flag("ok")) return;
+        if(r.Str("id")!=SignedIndex.Fire) return;
+        Summary(r);
+        if(r.Flag("ok")) return;
+        if (r["reasonCode"] is JsonValue v && v.TryGetValue<string>(out var reasonCode))
+            first ??= PairReason(reasonCode);
         var code=r.Str("errorCode");
         if (code=="" || code!=r.Str("code") || code!=r.Str("state")) return;
         var reason=r.Str("message");
         first ??= code switch
         {
             "invalid_data" when reason=="其他模组或设置已变化，已保留现状" && r.Str("error")==reason =>
-                new("pair-mod-state","其他模组或设置与 AI 安装记录不一致，无法核实回退状态。",Preserve),
+                new("pair-selection","未能核实当前模组组合与 AI 安装记录。",Preserve),
             "invalid_data" when reason=="原生选择与注册表不一致，等待同步。" =>
                 new("pair-registry","原生模组选择与加载记录不同步。",Refresh),
             "rollback_blocked" when reason=="安装后配置或注册表有额外改动" && r.Str("error")==reason =>
