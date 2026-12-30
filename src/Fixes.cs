@@ -360,6 +360,8 @@ sealed class Fixes : IDisposable
                     Require(FixesTransport.BridgeVersion(Digest(ctx.At("core/session_composer.py"))) ==
                         FixesTransport.ExpectedBridge(installedRelease), "桥接文件与已装版本不符。");
             }
+            if (launch && ctx.Recent is { Stage:LaunchDiagnostics.Phase.Patch or LaunchDiagnostics.Phase.Pair } run)
+                run.VerifiedPatch(installedVersion);
             if (verified && candidate != null && installed == true && (!Newer || candidate.Schema < installedSchema)) Invalidate();
             return true;
         }

@@ -70,11 +70,19 @@ static class ExistingPair
     }
     internal static async Task BeforeLaunch(OpenWt ctx)
     {
-        if (TrialAi.Current(ctx)) await PairBridge.Run(ctx,"prelaunch");
+        var run=ctx.Recent?.Stage==LaunchDiagnostics.Phase.Pair ? ctx.Recent : null;
+        if(run!=null) run.Part=LaunchDiagnostics.PairPart.Detect;
+        if (TrialAi.Current(ctx)) await PairBridge.Run(ctx,"prelaunch",diagnostic:run);
+        if(run!=null) run.Part=LaunchDiagnostics.PairPart.Identity;
         var state=Validate(ctx);
+        run?.VerifiedAi(state.Str("version"));
+        if(run!=null) run.Part=LaunchDiagnostics.PairPart.Patch;
         await ctx.Fixes.Refresh(ctx,true);
+        if(run!=null) run.Part=LaunchDiagnostics.PairPart.Setup;
         ctx.Fixes.VerifyHistoricalState(state.Str("version"));
+        if(run!=null) run.Part=LaunchDiagnostics.PairPart.Library;
         var library=await ctx.Tool(OpenWt.ModTool,["library"]);
+        if(run!=null) run.Part=LaunchDiagnostics.PairPart.Compare;
         var rows=library.Rows("mods").Where(m=>m.Str("id")==SignedIndex.Fire && !m.Flag("missing")).ToArray();
         Require(library.Flag("ok") && rows.Length==1 && rows[0].Str("error")=="" &&
             rows[0].Str("source")=="wop.fc.zip" && rows[0].Str("version")==state.Str("version") &&

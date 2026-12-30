@@ -80,6 +80,12 @@ sealed class CatalogCenter(Game game)
         try
         {
             Pair = await PairBridge.Run(ctx,"status");
+            if (Pair.Str("version")==TrialAi.Version && Pair.Flag("paired") && !Pair.Flag("canRollback"))
+            {
+                Pair["message"]=PairBridge.AllowsLaunch(Pair)
+                    ? "模组组合已变化。AI 检查通过，可以启动，暂不能回退。"
+                    : "AI 配套待核对，暂不能回退。请点「环境检查」查看原因。";
+            }
             if (Pair.Flag("ok") && Pair.Flag("paired") && Pair.Flag("canRollback") && Pair.Str("version")==TrialAi.Version)
             {
                 try { Pair["controls"]=(await TrialAi.Settings(ctx)).DeepClone(); }

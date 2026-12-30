@@ -72,11 +72,11 @@ sealed partial class Shell
                     ShowLaunch(monitor.Initial(true,Elapsed()));
                 }
                 await patch;
+                ctx.Recent.Stage=LaunchDiagnostics.Phase.Pair;
             }
             if(!IsLoaded)return;
             if (ExistingPair.Present(ctx))
             {
-                ctx.Recent!.Stage=LaunchDiagnostics.Phase.Pair;
                 ShowLaunch(monitor.Initial(false, Elapsed()) with { Label = "核对陆战 AI 配套" });
                 await ExistingPair.BeforeLaunch(ctx);
                 if(!IsLoaded)return;
@@ -203,8 +203,8 @@ sealed partial class Shell
         {
             Progress("检查 OpenWT 环境与模组");
             ctx.Available();
-            if(Fixes.Supported(ctx)){ctx.Recent!.Stage=LaunchDiagnostics.Phase.Patch; await ctx.Fixes.Refresh(ctx,true);}
-            if (ExistingPair.Present(ctx)){ctx.Recent!.Stage=LaunchDiagnostics.Phase.Pair; await ExistingPair.BeforeLaunch(ctx);}
+            if(Fixes.Supported(ctx)){ctx.Recent!.Stage=LaunchDiagnostics.Phase.Patch; await ctx.Fixes.Refresh(ctx,true); ctx.Recent.Stage=LaunchDiagnostics.Phase.Pair;}
+            if (ExistingPair.Present(ctx)) await ExistingPair.BeforeLaunch(ctx);
             var report = await ctx.Preflight();
             await Ask("环境检查通过", report, []); return null;
         }

@@ -5,7 +5,7 @@ namespace Wop;
 static class TrialAi
 {
     public const string Version = "2.1.3";
-    const string Trust = "0915eb56c34d3adfe2ffb505034112988151f45558b852437c63b2a94b93be51";
+    const string Trust = "a4aab79af060998a41a26cf71094b27e7add53a3ff1a4b80140596bffa098858";
     public const string Python = "3adbbf2af609e206e3ca18cd55fc7c4b52f5c8bb8218dd99fd5a9e50d7a193cd";
     static readonly string[] Files = ["pair.py","quick.py","engine.py","display.py","layout.py","bridge.py",
         "pins.json","artifacts.json","roster.delta.json","trust.json"];
@@ -44,9 +44,12 @@ static class TrialAi
         foreach (string name in Files.Where(n=>n!="trust.json"))
             Require(Write(name)==files.Str(name),"陆战 AI 服务校验失败。");
     }
-    public static void VerifyCurrent(OpenWt ctx)
+    public static string VerifyCurrent(OpenWt ctx)
     {
-        Require(Current(ctx) && ExistingPair.Validate(ctx).Str("version") is Version or "2.1.1" or "2.1.2","请先在更新中心检查陆战 AI。");
+        Require(Current(ctx),"请先在更新中心检查陆战 AI。");
+        var version=ExistingPair.Validate(ctx).Str("version");
+        Require(version is Version or "2.1.1" or "2.1.2","请先在更新中心检查陆战 AI。");
+        return version;
     }
     public static async Task<JsonObject> Settings(OpenWt ctx, string? assignment=null)
     {

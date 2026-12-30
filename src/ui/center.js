@@ -524,6 +524,9 @@ function builtinAi(h) {
   const newer = /^2\./.test(version);
   const on = !newer && version === '1.3.1' && h.pair?.paired && h.pair.enabled;
   const failed = h.pair && !h.pair.ok;
+  if (version === '2.1.3' && h.pair?.paired && h.pair.ok && !h.pair.canRollback)
+    return '<div class="builtin-fire">' + ic('box') + '<strong>陆战 AI 2.1.3 · 测试版</strong><span>' +
+      (h.pair.launchAllowed ? '可启动 · 暂不能回退' : '请点「环境检查」查看原因') + '</span></div>';
   if (newer) return '<div class="builtin-fire">' + ic('box') + '<strong>陆战 AI ' + esc(version) + (version === '2.1.3' ? ' · 测试版' : '') +
     '</strong><span>' + (failed ? '请检查状态' : row?.enabled ? '已启用' : row?.enabled === false ? '已停用' : '已保留') + '</span></div>';
   const status = failed ? '请检查状态' : on ? '已启用' : row ? '未启用' : '默认关闭';

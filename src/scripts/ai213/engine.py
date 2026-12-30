@@ -603,6 +603,221 @@ def restore_switches(root,saved,version):
     import mod_manager as mgr
     return rollback_overlay(root,mgr,saved,None,mgr.sources_for(root),False,version)
 
+class OtherSelection(ValueError):
+    pass
+
+class ConfigForm(ValueError):
+    pass
+
+def cfg_tokens(src):
+    # Preserve strings (including escapes), key order, duplicate keys and all
+    # other tokens. Only JSON whitespace outside strings is insignificant.
+    json.loads(src.decode('utf8'))
+    return re.sub(rb'"(?:[^"\\]|\\.)*"|[ \t\n\r]+',
+                  lambda m: m[0] if m[0].startswith(b'"') else b'',src)
+
+def independent_resource(mgr,owner,rid,item):
+    if (item.get('owner')!=owner or item.get('id')!=rid or not rid.startswith(owner+'.') or
+        item.get('required')!=[] or item.get('optional')!=[] or
+        not mgr.loader.mod_graph.VERSION.fullmatch(item.get('version',''))):
+        return False
+    base={'owner','id','type','required','optional','version'}
+    if item['type']=='vehicle':
+        vehicle=item.get('nativeId','')
+        return (set(item)<=base|{'nativeId','reviewed'} and item.get('reviewed',False) is False and
+                bool(re.fullmatch('mod_[a-z0-9_]{1,44}',vehicle)) and mgr.loader.owns_vehicle(owner,vehicle) and
+                rid==owner+'.vehicle.'+vehicle)
+    if set(item)!=base|{'data'}:
+        return False
+    data=item['data']
+    if item['type']=='archive.override':
+        return (set(data)=={'archive','source','target'} and data['archive']=='lang' and
+                re.fullmatch(r'lang/[a-zA-Z0-9_./-]+\.csv',data['target']) and
+                re.fullmatch(r'[a-zA-Z0-9_./-]+\.csv',data['source']) and
+                '..' not in data['source']+data['target'])
+    return (item['type']=='gameplay.script' and set(data)=={'scripts'} and type(data['scripts'])==list and
+            0<len(data['scripts'])<=32 and all(re.fullmatch(r'scripts/[a-zA-Z0-9_/-]+\.das',p) for p in data['scripts']))
+
+def inert_report(root,raw,doc,mgr):
+    # Native uninstall of an enabled ZIP keeps one last missing report row
+    # until the next inventory. Validate the complete serialized difference.
+    saved=json.loads(raw[REG])
+    if encoded(saved)!=raw[REG]:
+        return False
+    old=saved['report']
+    live=doc['report']
+    if type(old)!=list or not len(live)<len(old)<=len(live)+32 or old[:len(live)]!=live:
+        return False
+    seen={r['id'] for r in live}|set(doc['loaded'])|{OWNER,NOTICE,'core'}
+    stock=json.loads(read(root/'manifests/2.63/vehicles.json'))['packages']
+    for row in old[len(live):]:
+        name=row.get('id')
+        if name in seen or not mgr.loader.mod_graph.valid(name):
+            return False
+        seen.add(name)
+        ghost=dict(id=name,source=name,enabled=False,missing=True,name=name,
+                   version=stock.get(name,{}).get('version',''),error='模组文件缺失',dependencies=[])
+        if encoded(row)!=encoded(ghost):
+            return False
+        refs={k:v for k,v in doc['missingResources'].items() if v.get('owner')==name}
+        if not refs:
+            return False
+        for rid,item in refs.items():
+            if rid in doc['resources'] or doc.get('reverse',{}).get(rid):
+                return False
+            if independent_resource(mgr,name,rid,item):
+                continue
+            if name not in stock or item.get('nativeId') not in stock[name]['units']:
+                return False
+            native=item['nativeId']
+            if rid!=name+'.vehicle.'+native or item!=dict(id=rid,type='vehicle',nativeId=native,owner=name,
+                version=stock[name]['version'],required=[],optional=[],reviewed=True):
+                return False
+    return encoded({**saved,'report':live})==encoded(doc)
+
+
+def independent_launch(root,raw,mgr,doc,rows):
+    # 213 + 018. Never create a write plan. Keep the actual live document
+    # intact and require both historical hashes on a separate projection.
+    version,saved,installed=install_history(root,raw)
+    if version!=VERSION or json.loads(read(root/(FIXSTORE+'installed.json')))['version']!='0.1.8':
+        return None
+    current=hashes(raw)
+    if any(current[k]!=installed[k] for k in PATHS if k not in (CONFIG,REG)):
+        return None
+    cfg=mgr.loader.config(root)
+    ghost_only=encoded(doc)!=raw[REG]
+    if ghost_only and not inert_report(root,raw,doc,mgr):
+        return None
+    if cfg_tokens(encoded(cfg))!=cfg_tokens(raw[CONFIG]) or doc.get('conflicts'):
+        return None
+    switches=cfg['enabled']
+    if type(switches.get(OWNER))!=bool or switches[OWNER]!=active(doc):
+        return None
+    prior=json.loads(saved[CONFIG]) if saved[CONFIG] else {'apiVersion':1,'enabled':{}}
+    previous=prior['enabled']
+    expected={**prior,'enabled':{**previous,OWNER:previous.get(OWNER,True)}}
+    if sha(encoded(expected))!=installed[CONFIG] or encoded({**cfg,'enabled':expected['enabled']})!=encoded(expected):
+        return None
+    if not set(expected['enabled'])<=set(switches):
+        return None
+    changes={k for k,v in switches.items() if k!=OWNER and v!=previous.get(k)}
+    if NOTICE in changes or len(changes)>32:
+        return None
+    sources=mgr.sources_for(root)
+    original_sources=dict(sources)
+    previous_registry=json.loads(saved[REG]) if saved[REG] else {}
+    old_ids={r['id'] for r in previous_registry.get('report',[])}
+    removed={}
+    reviewed={}
+    checked={}
+    for name in changes:
+        entries=[r for r in rows if r.get('id')==name]
+        if len(entries)!=1 or type(switches[name])!=bool:
+            return None
+        entry=entries[0]
+        key=entry.get('source')
+        res=entry.get('_resources',{})
+        manifest=entry.get('manifest',{})
+        if not res and not switches[name] and manifest.get('vehicles') and not entry.get('error'):
+            # A disabled legacy vehicles.json package exposes no resources in
+            # discover(). Resolve declarations with a read-only SDK preview.
+            probe={**cfg,'enabled':{**switches,name:True}}
+            future,candidates,_=mgr.preview(root,sources=sources,settings=probe)
+            verify_preview(mgr,future,candidates)
+            enabled,=[r for r in candidates if r.get('id')==name]
+            if (future.get('conflicts') or enabled.get('source')!=key or
+                enabled.get('manifest')!=manifest or set(future['loaded'])!=set(doc['loaded'])|{name}):
+                return None
+            res=enabled.get('_resources',{})
+            if not all(item.get('type')=='vehicle' for item in res.values()):
+                return None
+            entry={**enabled,'enabled':False}
+        if (entry.get('missing') or entry.get('error') or entry.get('dependencies') or
+            entry.get('_backendScripts') or manifest.get('patches') or manifest.get('apiVersion') not in (1,2) or
+            not res or key not in sources or not key.lower().endswith('.zip') or
+            entry.get('enabled')!=switches[name] or (name in doc['loaded'])!=switches[name] or
+            any(name in r.get('dependencies',[]) for r in rows)):
+            return None
+        path=sources[key]
+        if path.parent!=root/'Mod' or path.name!=key:
+            return None
+        assert_file(path)
+        with path.open('rb') as f:checked[path]=hashlib.file_digest(f,'sha256').hexdigest()
+        domain=doc['resources'] if switches[name] else doc['missingResources']
+        owned={}
+        for rid,item in res.items():
+            if not independent_resource(mgr,name,rid,item):
+                return None
+            observed=domain.get(rid)
+            if item['type']=='vehicle':
+                if (rid not in entry.get('_legacyVehicles',{}) or
+                    (switches[name] and doc['units'][item['nativeId']]['modId']!=name)):
+                    return None
+            elif observed!=item or manifest.get('apiVersion')!=2:
+                return None
+            if rid not in entry.get('_reviewed',[]):
+                if item['type']=='vehicle' and observed not in (item,{**item,'reviewed':False}):
+                    return None
+                owned[rid]=observed
+            elif (item['type']!='vehicle' or observed.get('reviewed') is not True or observed.get('owner')!=name or
+                  observed.get('nativeId')!=item['nativeId'] or observed.get('id')!=rid or observed.get('type')!='vehicle'):
+                return None
+        if name not in previous and name not in old_ids:
+            original_sources.pop(key)
+            removed[name]=owned
+            if entry.get('_reviewed'):
+                reviewed[name]=json.loads(read(root/'manifests/2.63/vehicles.json'))['packages'][name]['version']
+    original=native_view(mgr,root,original_sources,expected)
+    # The native preview synthesizes history for temporarily omitted packages.
+    for name,resources in removed.items():
+        ghost=dict(id=name,source=name,enabled=False,missing=True,name=name,version=reviewed.get(name,''),error='模组文件缺失',dependencies=[])
+        if [r for r in original['report'] if r['id']==name] not in ([],[ghost]):
+            return None
+        original['report']=[r for r in original['report'] if r!=ghost]
+        for rid,item in resources.items():
+            if original['missingResources'].get(rid)!=item:
+                return None
+            del original['missingResources'][rid]
+    if sha(encoded(original))!=installed[REG]:
+        # SDK preinstalled vehicle slots may move to the end of history.
+        # Accept its own cold ordering only when every field agrees and the
+        # complete historical SHA-256 can be reproduced.
+        cold,checks,_=mgr.preview(root,sources=original_sources,settings=expected,isolated=True)
+        verify_preview(mgr,cold,checks)
+        if cold==original and sha(encoded(cold))==installed[REG]:
+            original=cold
+    reason='independent' if changes else 'configWhitespace'
+    if sha(encoded(original))!=installed[REG]:
+        # An uninstall may retain only non-active resource history. Do not
+        # change the live registry or remove any resource known at install.
+        known=set(previous_registry.get('resources',{}))|set(previous_registry.get('missingResources',{}))
+        occupied=old_ids|set(switches)|{r['id'] for r in rows}|{OWNER,NOTICE,'core'}
+        extra=[]
+        for rid,item in original['missingResources'].items():
+            owner=item.get('owner','')
+            if (rid not in known and owner not in occupied and mgr.loader.mod_graph.valid(owner) and
+                rid not in doc['resources'] and not doc.get('reverse',{}).get(rid) and
+                independent_resource(mgr,owner,rid,item)):
+                extra.append(rid)
+        if not 0<len(extra)<=128:
+            return None
+        for rid in extra:del original['missingResources'][rid]
+        if sha(encoded(original))!=installed[REG]:
+            return None
+        reason='inactiveHistory'
+    elif ghost_only:
+        reason='inactiveHistory'
+    elif not changes and not (raw[CONFIG]!=encoded(cfg) and sha(encoded(cfg))==installed[CONFIG] and current[REG]==installed[REG]):
+        return None
+    for path,h in checked.items():
+        fixed(root,'Mod/'+path.name,h)
+    if (local_files(root)!=raw or sources!=mgr.sources_for(root) or
+        encoded(native_view(mgr,root,sources,cfg))!=encoded(doc) or os.path.lexists(root/LOCK)):
+        return None
+    return reason
+
+
 def load_install(root,before):
     version,saved,original=install_history(root,before)
     if not has_roster(version):
@@ -616,7 +831,7 @@ def load_install(root,before):
     cfg=mgr.loader.config(root)
     now,rows,_=mgr.preview(root)
     verify_preview(mgr,now,rows)
-    need(encoded(cfg)==before[CONFIG] and encoded(now)==before[REG],'安装后配置或注册表有额外改动')
+    if encoded(cfg)!=before[CONFIG] or encoded(now)!=before[REG]:raise ConfigForm('安装后配置或注册表有额外改动')
     switches=cfg['enabled']
     need(type(switches.get(OWNER)) is bool,'火控开关异常')
     sources=mgr.sources_for(root)
@@ -640,7 +855,7 @@ def load_install(root,before):
             if variant=='same':return restore_switches(root,saved,version)
             if variant=='absent':proof(root,before[RECEIPT],notice_hash(root))
             return rollback_overlay(root,mgr,saved,cfg,sources,variant=='absent',version)
-    need(False,'其他模组或设置已变化，已保留现状')
+    raise OtherSelection('其他模组或设置已变化，已保留现状')
 def release(root,marker):
     path=root/LOCK
     need(read(path)==marker,'锁已变化，保留现场')
@@ -782,6 +997,8 @@ def fields():
 def finish(out,state,message,*,error=False,**extra):
     out.update(extra)
     out.update(ok=not error,state=state,code=state,message=message)
+    out['launchAllowed']=bool(not error and state in ('pending','ready','disabled') and out.get('paired') and
+        (out.get('canRollback') or out.get('selectionVerified')))
     if error:out.update(error=message,errorCode=state)
     return out
 
@@ -922,10 +1139,20 @@ def inspect_status(root):
             if issue or invalid:
                 return finish(out,'conflict','模组组合存在冲突或无效包，需先在原生管理器处理。',conflict=str(issue)[:500],invalidMods=invalid[:20])
             synced=bool(raw[REG]) and json.loads(raw[REG])==doc
+            if kind=='paired' and not synced and raw[REG] and inert_report(root,raw,doc,mgr):
+                reason=independent_launch(root,raw,mgr,doc,rows)
+                if reason:
+                    out.update(launchProof=reason,selectionVerified=True,rollbackReason='其他模组或设置已变化，已保留现状')
             if kind in PAIRED and synced:
                 try:
                     load_install(root,raw)
                     out['canRollback']=True
+                except (OtherSelection,ConfigForm) as e:
+                    out['rollbackReason']=str(e)
+                    reason=independent_launch(root,raw,mgr,doc,rows)
+                    if reason:
+                        out['launchProof']=reason
+                        out['selectionVerified']=True
                 except Exception as e:out['rollbackReason']=str(e)[:300]
             if kind=='clean':
                 if ours:return finish(out,'unsupported_install','检测到其他路径的同名模组。',error=True,installed=True)
@@ -936,7 +1163,7 @@ def inspect_status(root):
                 return finish(out,'missing_adapter','普通包已安装，缺少匹配的核心适配器，完整火控未生效。',active=False)
             if kind in PAIRED and not raw[RECEIPT]:
                 return finish(out,'missing_receipt','配套文件完整但缺少安装回执，不能自动回退。')
-            if not synced:
+            if not synced and not out.get('selectionVerified'):
                 return finish(out,'registry_pending','原生选择与注册表不一致，等待同步。')
             if not out['enabled'] and not out['nativeActive']:
                 return finish(out,'disabled','已安装，当前停用。',active=False)
@@ -977,7 +1204,7 @@ def main():
                 result=inspect_status(args.root)
                 if args.action=='prelaunch':
                     need(result['ok'] and result['state'] in ('not_installed','pending','disabled','ready','legacy')
-                         and (not result['installed'] or result['canRollback']),
+                         and (not result['installed'] or result['launchAllowed']),
                          result.get('rollbackReason') or result.get('message') or '启动前检查失败')
             else:
                 operation=action(args.root,args.packages,args.action,args.token)

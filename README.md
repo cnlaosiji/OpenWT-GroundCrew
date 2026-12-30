@@ -2,20 +2,20 @@
 
 **OpenWT 地勤站是一款为 OpenWT 玩家制作的社区启动器。** 在首页调好画质、选好模组，就能直接启动游戏。想装新模组或综合补丁，把包拖进窗口就行。
 
-**[下载 Windows 版](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/download/v0.7.6/OpenWT-GroundCrew-0.7.6-win-x64.zip)**　·　[最新版本](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/latest)　·　[安装说明](INSTALL.md)　·　[反馈问题](https://github.com/cnlaosiji/OpenWT-GroundCrew/issues/new/choose)
+**[下载 Windows 版](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/download/v0.7.7/OpenWT-GroundCrew-0.7.7-win-x64.zip)**　·　[最新版本](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/latest)　·　[安装说明](INSTALL.md)　·　[反馈问题](https://github.com/cnlaosiji/OpenWT-GroundCrew/issues/new/choose)
 
 **QQ 反馈群：`535533067`**　主要收集地勤站启动器和综合修复补丁的详细反馈与 Bug 报告。反馈时请尽量附上版本号、复现步骤和报错截图。
 
 ![地勤站启动首页，左侧切换模组和更新，右侧调整画质并启动游戏](docs/screenshots/home.png)
 
-## 0.7.6 有什么新变化？
+## 0.7.7 修复了什么？
 
-- **内置陆战 AI 1.3.1，默认关闭。** 需要时在「更新中心」找到「内置陆战 AI 1.3.1」，点「启用」即可离线安装。
-- **松山猫的 2.1.3 公测版按需下载。** 先装综合补丁 0.1.8，再到「社区精选」或「作者仓库」选择「安装测试版」或「升级到测试版」。其他作者的模组沿用原有下载方式。[查看安装步骤](INSTALL.md#陆战-ai-的两个版本)
-- 地勤站忙碌时，更新确认框会提醒你稍后再确认。从 0.7.6 发起后续更新，成功后会自动重开地勤站。
-- **从 0.7.5 或更早版本升级到本版**，等旧版完成更新后可能还要手动打开原位置的 EXE。过早重开可能取消更新。[查看升级步骤](INSTALL.md#安装与更新)
+已安装综合补丁 0.1.8 和陆战 AI 2.1.3 时，再添加或停用其他独立模组，旧版可能会在启动前提示 AI 配套检查失败。新版会区分当前文件是否可用和旧备份能否安全回退。当前配套检查通过时可以启动游戏，若回退可能覆盖其他模组的改动，地勤站仍会阻止回退。
 
-内置离线基础补丁仍为 0.1.1。综合补丁 0.1.8 可在「更新中心 → 游戏版本补丁」单独安装。使用综合补丁无需安装 AI 模组。
+如果检查仍未通过，请查看具体提示，在「启动器设置 → 启动诊断」中导出脱敏摘要。反馈前请先查看文件内容。[查看排查步骤](INSTALL.md#陆战-ai-配套检查失败怎么办)
+
+- **从 0.7.6 升级**　退出游戏，打开「地勤站更新」，检查并下载更新，依次点「退出、更新并重启」和「确认更新并重启」。更新成功后地勤站会自动重开。
+- 内置陆战 AI 1.3.1 仍默认关闭。综合补丁 0.1.8 和松山猫的 2.1.3 公测版保持原版本，无需为这次更新重新安装。[查看安装步骤](INSTALL.md#陆战-ai-的两个版本)
 
 ## 第一次使用
 

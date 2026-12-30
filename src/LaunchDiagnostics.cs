@@ -2,7 +2,7 @@
 namespace Wop;
 
 // Raw text is input only. All labels and exported events come from this vocabulary.
-sealed class LaunchDiagnostics
+sealed partial class LaunchDiagnostics
 {
     internal const string Log = "logs/launcher-263.log";
     const int Limit = 256 * 1024, Head = 192 * 1024;
@@ -25,7 +25,7 @@ sealed class LaunchDiagnostics
     string result="未完成";
     internal Phase Stage { get; set; }=Phase.Prepare;
     string StageName => Stage switch {
-        Phase.Patch=>"综合补丁核验",Phase.Pair=>"陆战 AI 配套核验",Phase.Environment=>"环境预检",
+        Phase.Patch=>"综合补丁核验",Phase.Pair=>"陆战 AI 配套核验 · "+PairLocation,Phase.Environment=>"环境预检",
         Phase.Hangar=>"机库与离线环境预检",Phase.Saves=>"离线存档入口预检",Phase.Mods=>"模组预检",
         Phase.Cache=>"会话合成",Phase.Client=>"启动客户端",Phase.Running=>"游戏运行",_=>"启动准备"
     };
@@ -185,9 +185,21 @@ sealed class LaunchDiagnostics
                 2 or 3=>Known("FileNotFoundError"),5=>Known("PermissionError"),32=>Known("WinError 32]"),_=>null
             };
         }
+        if(Stage==Phase.Pair)
+        {
+            first??=ex switch
+            {
+                UnauthorizedAccessException => Known("PermissionError"),
+                FileNotFoundException or DirectoryNotFoundException => Known("FileNotFoundError"),
+                IOException when (ex.HResult & 0xffff) is 32 or 33 => Known("WinError 32]"),
+                IOException when (ex.HResult & 0xffff)==5 => Known("PermissionError"),
+                IOException when (ex.HResult & 0xffff)==112 => Known("WinError 112]"),
+                _ => null
+            };
+        }
         first??=Known(ex.Message);
+        if(Stage==Phase.Pair && (first==null || first.Code is "pair" or "patch")) first=PairFailure(ex);
         if(first==null && Stage==Phase.Patch)first=new("patch-check","综合补丁未通过启动前检查，具体原因尚未确定。","请到「游戏版本补丁」刷新状态，核对安装记录。");
-        if(first==null && Stage==Phase.Pair)first=new("pair-check","陆战 AI 配套未通过检查，具体原因尚未确定。","请用原配套启动器检查模组和补丁版本。");
         return Message();
     }
     string Message()
@@ -196,6 +208,7 @@ sealed class LaunchDiagnostics
         string title=mode==Mode.Manual?"环境检查未通过":Stage==Phase.Running?"游戏异常退出":"OpenWT 启动失败";
         if(missingClient)title="未检测到客户端启动";
         string why=first==null&&generic?"本地会话未通过检查，原因尚未确定。":issue.Reason;
+        if(Stage==Phase.Pair) return $"{title} · {PairLocation}\n{why}\n{Versions}\n{issue.Next}";
         return $"{title} · {StageName}"+(exit.HasValue?$"（退出码 {exit}）":"")+$"\n{why}\n{issue.Next}\n日志位置　游戏目录\\logs\\launcher-263.log";
     }
     internal static string Preview(string text,int exitCode)
@@ -209,7 +222,7 @@ sealed class LaunchDiagnostics
         Source.Incomplete=>"仅分析有限片段",Source.Unidentified=>"没有可确认的近期记录",_=>"日志不可读或格式不支持"
     };
     internal bool HasLog=>source is Source.New or Source.Incomplete;
-    internal string SourceStatus=>Availability;
+    internal string SourceStatus=>Stage==Phase.Pair?"地勤站启动前检查":Availability;
     internal static LaunchDiagnostics History(string root)
     {
         var d=new LaunchDiagnostics(root,Mode.History);
@@ -226,10 +239,11 @@ sealed class LaunchDiagnostics
         sb.AppendLine(Recognized?"OpenWT 1.0.2 · 客户端 2.63.0.32":"OpenWT 版本未确认");
         sb.AppendLine("Windows 内核版本  "+Environment.OSVersion.Version.ToString(3));
         sb.AppendLine("导出时间  "+DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss zzz"));
-        sb.AppendLine("来源  "+Log+" · "+Availability);
+        sb.AppendLine(Stage==Phase.Pair ? "来源  地勤站启动前检查 · 尚未调用游戏入口" : "来源  "+Log+" · "+Availability);
         sb.AppendLine("操作  "+Action);
         if(loggedAt.HasValue||mode!=Mode.History)sb.AppendLine("检查时间  "+(loggedAt??began).ToString("yyyy-MM-dd HH:mm:ss zzz"));
         sb.AppendLine("阶段  "+StageName);
+        if(Stage==Phase.Pair) sb.AppendLine(Versions);
         sb.AppendLine("结果  "+result);
         if(exit.HasValue)sb.AppendLine("退出码  "+exit.Value);
         if(missingClient)sb.AppendLine("未检测到客户端启动");
