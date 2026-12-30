@@ -290,3 +290,16 @@
  .fix-more{padding:.43em}.fixes .actions{margin-top:.65em}
  .patch-lane{padding-bottom:.6em}.fixes .vp-title h3{font-size:1.1em}
 }
+
+.fix-summary{margin:.65em 0 0;color:#ffda9f;font-weight:600}
+.fix-summary+.fix-log{margin:.48em 0}
+.fix-summary+.fix-log .fix-note{overflow-wrap:anywhere;padding:.48em 0}
+.fix-summary+.fix-log:not(.expanded) ol{max-height:6.1em}
+.fix-summary+.fix-log.expanded ol{max-height:clamp(7em,22vh,16em)}
+@media(max-height:730px){.fix-summary+.fix-log.expanded ol{max-height:8em}}
+
+.fix-shelf .patch-tag{margin-left:.65em;white-space:nowrap}
+.fix-shelf>div{flex:1}
+.fix-shelf small{white-space:normal;overflow-wrap:anywhere}
+.fixes .fix-summary{line-height:1.55}
+.fixes .fix-summary+.patch-lane{margin-top:.85em}

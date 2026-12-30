@@ -73,6 +73,12 @@ sealed partial class Shell
                 await patch;
             }
             if(!IsLoaded)return;
+            if (ExistingPair.Present(ctx))
+            {
+                ShowLaunch(monitor.Initial(false, Elapsed()) with { Label = "核对陆战 AI 配套" });
+                await ExistingPair.BeforeLaunch(ctx);
+                if(!IsLoaded)return;
+            }
             ShowLaunch(monitor.Initial(false,Elapsed()));
             using var process = Process.Start(ctx.Entry(false)) ?? throw new IOException("OpenWT 启动失败");
             var ended = process.WaitForExitAsync();
@@ -192,6 +198,7 @@ sealed partial class Shell
             Progress("检查 OpenWT 环境与模组");
             ctx.Available();
             if(Fixes.Supported(ctx))await ctx.Fixes.Refresh(ctx,true);
+            if (ExistingPair.Present(ctx)) await ExistingPair.BeforeLaunch(ctx);
             var report = await ctx.Preflight();
             await Ask("环境检查通过", report, []); return null;
         }
@@ -300,7 +307,13 @@ sealed partial class Shell
             var old = ctx.Library.Rows("presets").FirstOrDefault(x => x.Str("name") == value);
             Require(key == "apply" || !old.Flag("builtin"), "不能修改内置预设");
             if ((key == "delete" || key == "save" && old != null) && await Ask("确认预设操作", (key == "delete" ? "删除" : "覆盖") + "预设「" + value + "」？已安装的模组将保留。", ["确认"]) != 0) return null;
-            if (key == "apply") ctx.Center.CheckPreset(ctx, value);
+            if (key == "apply")
+            {
+                ctx.Center.CheckPreset(ctx, value);
+                if (value == "all" || (value != "vanilla" &&
+                    Parse<JsonObject>(TextFile(ctx.At("Mod/config.json")))["presets"]?[value]?["enabled"]?.AsArray().Any(x=>x?.ToString()=="wop.fc")==true))
+                    ExistingPair.RequireMutable(ctx);
+            }
             args = ["preset", key, value];
         }
         else if (c.Action == "owResolve")
@@ -308,7 +321,7 @@ sealed partial class Shell
             var issue = ctx.Library.Rows("conflicts").ElementAt(int.Parse(key)); var k = issue.Str("key");
             args = value == "clear" ? ["resolve", "--clear", k] : ["resolve", k, issue.Rows("candidates").ElementAt(int.Parse(value)).Str("modId")];
         }
-        else if (c.Action == "owWarm") args = ["compose", "--warm"];
+        else if (c.Action == "owWarm") { ExistingPair.RequireMutable(ctx); args = ["compose", "--warm"]; }
         else throw new InvalidOperationException("OpenWT 不支持此项操作");
         Progress(c.Action == "owWarm" ? "正在合成模组缓存" : "正在更新模组配置");
         var changed = await ctx.Tool(OpenWt.ModTool, args);
@@ -317,9 +330,12 @@ sealed partial class Shell
     async Task<string?> ApplyOpen(OpenWt ctx, string action, string[] targets, JsonObject[]? batch = null)
     {
         Progress("核对依赖、冲突与存档引用");
+        bool enablePair=action=="enable" && targets.Any(PairBridge.Protected);
+        if (enablePair) ExistingPair.RequireMutable(ctx);
         var result = await ctx.Change(action, targets, async (t, b, buttons) =>
         {
             var n = await Ask(t, b, buttons);
+            if (n >= 0 && enablePair) ExistingPair.RequireMutable(ctx);
             if (n >= 0) Progress("正在提交并校验模组"); return n;
         });
         if (result == "") return null;

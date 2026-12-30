@@ -83,6 +83,7 @@ sealed class CatalogCenter(Game game)
     internal static string Condition(OpenWt ctx, Offer m, JsonObject? local, JsonObject? pair, ModRule rule)
     {
         if (ctx.Manifest.Str("buildId") != m.BuildId) return "构建不匹配";
+        if(m.Id==Fire && pair.Str("state")=="protected") return "只读";
         if (m.Id == Fire && !PairBridge.Supports(m)) return "需适配新版地勤站";
         if (rule.Pin != "") return "已锁定";
         if (rule.Skip == m.Version) return "已忽略";
@@ -111,6 +112,8 @@ sealed class CatalogCenter(Game game)
             var rule = Rules.GetValueOrDefault(id) ?? new();
             var state = m == null ? "仅本地" : Source.Index==null?"待检查":!ctx.Library.Flag("ok")?"待诊断":Condition(ctx, m, l, status, rule);
             if(patch && (l.Str("error")!="" || local.Count(x=>x.Str("id")==id)>1))state="需诊断";
+            if (fc && status.Str("state")=="protected")state="只读";
+            if (fc && status!=null && !status.Flag("ok"))state="需诊断";
             var active = fc ? status?["active"] : l?["active"];
             return new
             {

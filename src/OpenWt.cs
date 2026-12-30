@@ -90,6 +90,7 @@ sealed class OpenWt(Game game, string? testSettings = null)
         try
         {
             Library = await Tool(ModTool, ["library"]);
+            if (ExistingPair.Present(this)) Notice = ExistingPair.Message;
             if (Library.Str("summary").Contains("Unverified mode GUI source")) Notice = Diagnostic(Library.Str("summary"));
             foreach (var m in Library.Rows("mods"))
             {
@@ -164,6 +165,8 @@ sealed class OpenWt(Game game, string? testSettings = null)
     {
         Require(tool is ModTool or DeltaTool && args.Length > 0, "不支持的 OpenWT 工具");
         if (tool == ModTool) FirstTest.CheckNative(args);
+        if (args[0] is not ("library" or "sniff" or "preview" or "explain" or "status" or "export"))
+            ExistingPair.RequireMutable(this);
         Available(args[0] == "recover");
         var psi = new ProcessStartInfo(At("runtime/python/python.exe"))
         {

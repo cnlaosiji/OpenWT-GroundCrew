@@ -14,6 +14,7 @@ sealed class QuickSettings
     {
         Require(ctx.Manifest.Str("buildId") == Standalone.Target, "该构建未适配快捷设置");
         ctx.Available();
+        if(command.Str("op")!="state")ExistingPair.RequireMutable(ctx);
         string py = ctx.At("runtime/python/python.exe");
         using var held = File.Open(py, FileMode.Open, FileAccess.Read, FileShare.Read);
         Require(Convert.ToHexStringLower(SHA256.HashData(held)) == RuntimeHash, "OpenWT 运行环境已更改");
@@ -65,13 +66,22 @@ sealed class QuickSettings
     {
         status = null; failure = null;
         if (ctx.Manifest.Str("buildId") != Standalone.Target) return;
-        try { status = await Call(ctx, new() { ["op"] = "state" }); }
+        try {
+            if(ExistingPair.Present(ctx)){
+                var notice=ctx.Library.Rows("mods").FirstOrDefault(m=>m.Str("id")==Station.NoticeId && !m.Flag("missing"));
+                if(ctx.Library.Flag("ok")) status=new JsonObject{["notice"]=new JsonObject{["on"]=notice.Flag("active"),["paired"]=true}};
+                failure=ExistingPair.Message;
+                return;
+            }
+            status = await Call(ctx, new() { ["op"] = "state" });
+        }
         catch (Exception ex) { failure = ex.Message; }
     }
     public async Task<string> Toggle(OpenWt ctx, string op, bool on, Func<string, string, string[], Task<int>> ask)
     {
         Require(op is "logo" or "notice", "未知快捷设置");
         ctx.Available();
+        ExistingPair.RequireMutable(ctx);
         if (op=="notice") await Read(ctx);
         var current = State(op);
         Require(current.HasValue, Error(op) is { Length: > 0 } detail ? detail : "请先重新扫描快捷设置");

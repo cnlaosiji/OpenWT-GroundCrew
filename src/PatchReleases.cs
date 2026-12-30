@@ -18,6 +18,7 @@ internal static partial class FixesTransport
         public string[] Includes { get; init; } = [];
         public string Minimum { get; init; } = "";
         public string Notes { get; init; } = "";
+        public string[][] Details { get; init; } = [];
         public string ModeHash { get; init; } = "";
         public int Total => Catalog == null ? Files.Sum(f => f.Length) : Files[2].Length;
     }

@@ -74,23 +74,22 @@ if ($LASTEXITCODE) { throw '原始附件比对失败' }
 
 ## 扩展协议 v2
 
-0.6.9 先检查 Updates 主分支 fixes/1.0.2/latest-v2.json，仅该入口返回 HTTP 404 时才会查询 v1。不可用旧缓存绕过新版验签，其他网络失败或坏内容应停止。v1 的 latest.json 和历史标签须保留。启动器自更新清单和网盘入口不参与补丁切换。
+地勤站 0.7.2 优先读取 Updates 主分支的 `fixes/1.0.2/latest-v2-072.json`。仅在该地址返回 HTTP 404 时回退到 v1。旧版 0.6.9 的 `latest-v2.json` 及 v1 的 `latest.json` 分别独立维护。请勿用新入口文件覆盖旧文件。
 
-- 外层仍为 schema 1，直接携带原始签名及目录正文的 Base64。内部 fixes-catalog.json 使用 schema 2，保留 v1 身份、固定构建、公钥、摘要与大小限制，增加 minLauncherVersion 和 targets。本版支持的最低启动器字段为 0.6.9。补丁版本至少为 0.1.3，标签固定为 groundcrew.fixes.v1_0_2-p2-vX.Y.Z。三个附件名称不变。
-- targets 为 1 至 32 个已审核的目标路径，按 ordinal 严格升序排列。数量不得超过当前受控表。只允许既有原件，不支持新增文件、链接或任意路径。core/session_composer.py 仅可使用构建时固定的 bridge.json 中 stock 原件、结果和两处插入，须同时包含 core/reactive_gui.py 及 GC102-014。paired 和 legacy 仅供工具按本机已校验的配套布局选择，禁止由网络附件指定。bridge.json 不进入数据 ZIP。原件身份由固定版本的 published.json、受控表和磁盘摘要共同验证。游戏资源封包只能作为受控只读依赖。
-- delta.json 仅含 schema、before、changes。schema 为整数 2，before 至少含旧九项及全部修改目标。changes 的键排序后须逐项等于 targets。每个变化只包含 before、after、edits。字节偏移按原件升序，不重叠，禁止同起点重复插入。fixes.json 中可选的 schema、targets、minLauncherVersion 必须与目录一致。请先在隔离原件上验证结果摘要。
-- 指针生成工具仅处理已签名的原件。输入目录放三件套。用可信最高版本静态快照作为 previous，首次从 v1 切换后保持 v2 历史，不能拿过期快照降低基准。先从同一批附件确认正式标签与摘要，再更新独立 v2 文件，保持旧渠道不变。
+0.1.8 及后续相同协议的补丁沿用扩展版标签 `groundcrew.fixes.v1_0_2-p2-vX.Y.Z`，三个附件名称保持不变。外层为 schema 1，携带原始目录和签名的 Base64。内部 fixes-catalog.json 使用 schema 2，保留 v1 身份、构建、公钥、摘要和大小限制，另需 minLauncherVersion 和有序的 targets。0.1.8 的最低地勤站版本为 0.7.2。
+
+目标表含 35 项，一次最多修改 32 项。只允许受信的原始文件，不能新增任意路径或链接。会话合成器只接受内置适配模板，0.1.8 对应 bridge016.json。安装端根据本机经过验证的文件选择对应形式。core/mode_gui.py 仍由原有适配器检查，禁止作为修改目标或前置依赖。
+
+保持三个签名附件的原始字节。用可信的上一版指针作基准，首次切换至新通道时使用已公开的 v1 基线。发布前要核对标签、源码、附件和工具，先上传附件并验证下载结果，再更新独立静态入口。
 
 ~~~powershell
-python -B ./tools/patch_v2.py --assets $assets --version $version --previous $previous --out ./latest-v2.json
+python -B ./tools/patch_v2.py --assets $assets --version $version --previous $previous --out ./latest-v2-072.json
 if ($LASTEXITCODE) { throw '拒绝生成扩展目录' }
-python -B ./tools/patch_v2.py --assets $assets --version $version --previous $previous --verify ./latest-v2.json
+python -B ./tools/patch_v2.py --assets $assets --version $version --previous $previous --verify ./latest-v2-072.json
 if ($LASTEXITCODE) { throw '扩展目录验收失败' }
 ~~~
 
-升级以旧目标与新目标的并集进行核验。退出本次补丁的旧目标恢复原件，保留目标也应从原件重建。同版本不同内容、版本降级或从 v2 退回 v1 的更新均不允许。显式卸载与降级更新独立。
-
-**发布限制**　目标表保留 32 项。0.6.8 与 0.6.9 的火控适配器均在 pins.stock 检查 `core/mode_gui.py` 原始摘要。共存验证完成前，签名目标 targets 和差分中的 before、changes 均不得包含该文件。遇到拒绝请停止发行，退回补丁作者重新核查，不要删除签名字段、替换摘要或绕过校验。须先独立验证无火控、已装火控、恢复及回退场景，再由维护者另行审核解除限制。
+升级时核对原件、旧版和新目标的并集。撤回安装会恢复原件。版本号相同但内容不同或降级的更新一律拒绝。
 
 ## v1 安装端约定
 

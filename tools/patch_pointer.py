@@ -12,7 +12,7 @@ ZIP=ID+'.zip'
 STATIC_URL='https://raw.githubusercontent.com/cnlaosiji/OpenWT-GroundCrew-Updates/main/fixes/1.0.2/latest.json'
 DOWNLOAD='https://github.com/cnlaosiji/OpenWT-GroundCrew-Updates/releases/download/'
 BUILD='2.63.0.32-9501ac2dfa2269b3'
-CLIENT_HASH='79ea26ebc0822ea8df1067c226b81dc6c193224884ae4cba10636fd7d6400847'
+CLIENT_HASH='de32da37a9d3c58a38e2edf9305b9d7b9833961ef522f039addc52b7448eb4a1'
 PIN='718c333a968c67763d0a480ef203045b8ca676d2a374673780dd5a82de5660d0'
 BUILTIN={INDEX:'afb2c06143320cf0a67f63fb1ae316f30ca4acf16859620c655e05f0345fbd6e',
          SIG:'ce5e1ca64f3b6519d1c99dfac741b24039dc6b504dbfecca9706af2789ca827c',

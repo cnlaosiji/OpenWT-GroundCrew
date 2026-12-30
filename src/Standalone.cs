@@ -14,6 +14,7 @@ static class Standalone
     {
         Require(action is "preview" or "install" or "undo" or "recover", "未知独立包操作");
         ctx.Available(action == "recover");
+        ExistingPair.RequireMutable(ctx);
         Require(!Process.GetProcessesByName("OpenWT贴花管理器").Any(), "请先退出贴花管理器");
         var verified=action=="preview"?await Fixes.VerifiedOverlay(ctx,true):new Dictionary<string,string>();
         if(action=="undo"&&File.Exists(ctx.At("work/"+Station.CumulativeId+"/installed.json")))throw new IOException("请先回退游戏版本补丁，再撤销本体升级。");

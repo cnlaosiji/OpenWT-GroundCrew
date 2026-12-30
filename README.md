@@ -2,15 +2,15 @@
 
 **OpenWT 地勤站是一款为 OpenWT 玩家制作的社区启动器。** 在首页调好画质、选好模组，就能直接启动游戏。想装新模组或综合补丁，把包拖进窗口就行。
 
-**[下载 Windows 版](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/download/v0.6.9/OpenWT-GroundCrew-0.6.9-win-x64.zip)**　·　[最新版本](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/latest)　·　[安装说明](INSTALL.md)　·　[反馈问题](https://github.com/cnlaosiji/OpenWT-GroundCrew/issues/new/choose)
+**[下载 Windows 版](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/download/v0.7.2/OpenWT-GroundCrew-0.7.2-win-x64.zip)**　·　[最新版本](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/latest)　·　[安装说明](INSTALL.md)　·　[反馈问题](https://github.com/cnlaosiji/OpenWT-GroundCrew/issues/new/choose)
 
 ![地勤站启动首页，左侧切换模组和更新，右侧调整画质并启动游戏](docs/screenshots/home.png)
 
-## 0.6.9 有什么新变化？
+## 0.7.2 有什么新变化？
 
-「游戏版本补丁」现在支持同时修复更多游戏逻辑。安装前可以核对适用版本和改动范围，确认后才会写入。已经装过旧版综合补丁的玩家可以直接检查更新，无需先卸载。
+这版地勤站支持新的综合补丁。0.1.8 单独发布后，打开「更新中心 → 游戏版本补丁 → 检查更新」，展开修复清单，预览后再确认安装。无需先装旧补丁或陆战 AI 模组。
 
-内置补丁仍是 0.1.1。更新地勤站不会自动安装游戏补丁。正在使用 0.6.8？点右上角「地勤站更新」，在「关于与更新」里检查更新即可。
+内置离线基础补丁仍为 0.1.1。使用 0.6.9 的玩家可以从右上角「地勤站更新」升级。更新启动器不会自动安装游戏补丁。
 
 ## 第一次使用
 

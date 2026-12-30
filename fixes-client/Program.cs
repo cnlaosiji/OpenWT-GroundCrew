@@ -13,7 +13,7 @@ static class Program
             return new() {
                 ["ok"]=true, ["toolVersion"]=ToolVersion, ["buildId"]=Build, ["spkiSha256"]=ProductionPin,
                 ["adapterSha256"]=Assets.AdapterHash, ["runtimeLockSha256"]=Assets.RuntimeHash,
-                ["schemas"]=new JsonArray(1,2), ["targetPolicySha256"]=Assets.PolicyHash, ["bridgeSha256"]=Assets.BridgeHash, ["catalogSha256"]=RawHash, ["packageSha256"]=ZipHash, ["assetsVerified"]=true
+                ["schemas"]=new JsonArray(1,2), ["targetPolicySha256"]=Assets.PolicyHash, ["bridgeSha256"]=Assets.BridgeHash, ["bridge015Sha256"]=Assets.Bridge015Hash, ["bridge016Sha256"]=Assets.Bridge016Hash, ["catalogSha256"]=RawHash, ["packageSha256"]=ZipHash, ["assetsVerified"]=true
             };
         if (root != null) Adapter.ValidateRoot(root);
         var data = op is "check" or "preview-install" or "install" ? Attachments.Load(dir) : null;

@@ -3,7 +3,7 @@ namespace Wop;
 static class PairBridge
 {
     static readonly JsonObject Pins = Parse<JsonObject>(Resource("pair.pins.json"));
-    public static bool Supports(Offer item) => item.BuildId == Pins.Str("buildId") && item.Version == Pins.Str("version")
+    public static bool Supports(Offer item) => item.Id==SignedIndex.Fire && item.Kind=="paired" && item.Adapter!=null && item.BuildId == Pins.Str("buildId") && item.Version == Pins.Str("version")
         && item.Assets().All(file => Pins["artifacts"].Str(file.File) == file.Sha256);
 
     public static bool Protected(string id) => CI.Equals(id, SignedIndex.Fire) || CI.Equals(id, "wop.fc.zip") || CI.Equals(id, "wop.fc.adapter.zip") ||
@@ -22,6 +22,12 @@ static class PairBridge
         Require(op is "status" or "preflight" or "install" or "preview-rollback" or "rollback" or "recover", "无效的配套操作");
         if (op == "recover") Require(Recovery(ctx), "未发现属于本程序的火控事务");
         ctx.Available(op == "recover");
+        if(ExistingPair.Present(ctx))
+        {
+            Require(op=="status",ExistingPair.Message);
+            return ExistingPair.Validate(ctx);
+        }
+        if(op=="recover") Require(!Parse<JsonObject>(TextFile(ctx.At("work/release-263.lock"),8192)).Str("version").StartsWith("2.",StringComparison.Ordinal),ExistingPair.Message);
         var verified=op=="recover"?await Fixes.RecoveryOverlay(ctx):await Fixes.VerifiedOverlay(ctx);
         using var temp = new PrivateStage();
         var files = new List<FileStream>();

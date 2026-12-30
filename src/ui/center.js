@@ -20,6 +20,7 @@ function patchShelf() {
     rows = patchRows(),
     best = rows[0],
     n = h.patchUpdates;
+  if (data.open.fixes) return fixShelf(data.open.fixes, n);
   const title = best ? best.name + (best.latest ? '　补丁 v' + best.latest : '') : '';
   const hint = !best
     ? patchHint(h)
@@ -36,16 +37,7 @@ function patchShelf() {
       '</i><div><strong>地勤站 · 游戏版本补丁</strong>' +
       (n ? '<em>' + n + ' 项可更新</em>' : '') +
       '<small>' +
-      esc(
-        data.open.fixes
-          ? '1.0.2 综合补丁 · 内置 v' +
-              data.open.fixes.version +
-              '　·　' +
-              (data.open.fixes.installed == null && !data.open.fixes.reason
-                ? '查看详情'
-                : fixStatus(data.open.fixes))
-          : title + (title ? '　·　' : '') + hint,
-      ) +
+      esc(title + (title ? '　·　' : '') + hint) +
       '</small></div><span>查看补丁 ' +
       ic('right') +
       '</span>',
@@ -53,16 +45,39 @@ function patchShelf() {
     'patch-shelf' + (n ? ' incoming' : ''),
   );
 }
-function fixStatus(f) {
-  return f.recovery
-    ? '待恢复'
-    : f.installed == null
-      ? f.reason
-        ? '待检查'
-        : '未读取'
-      : f.installed
-        ? '已安装 v' + (f.installedVersion || f.version)
-        : '未安装';
+// UI only. Only the local receipt supplies the installed version.
+function patchPresentation(f) {
+  if (f.recovery) return { badge: '待恢复', tone: 'bad', summary: '上次操作未完成' };
+  if (f.checking) return { badge: '检查中…', summary: '正在核对补丁状态' };
+  const valid = (version) => typeof version === 'string' && /^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(version);
+  const current = f.installed === true && valid(f.installedVersion);
+  if (f.reason || (!current && f.installed !== false)) {
+    return { badge: '待检查', summary: f.reason ? '无法确认本地版本' : '尚未读取本地状态' };
+  }
+  const next = f.verified === true && valid(f.candidateVersion) && !f.retry && !f.transferFailed &&
+    (current ? f.upgrade === true : true);
+  const count = next ? f.fixCount : f.installedCount;
+  const available = next ? f.candidateVersion : !current && valid(f.builtinVersion) ? f.builtinVersion : '';
+  const summary = !current ? (available ? '可安装 v' + available : '等待可用补丁')
+    : next ? '可更新至 v' + available
+    : count > 0 ? '累计修复 ' + count + ' 项'
+    : f.installedVersion === f.builtinVersion ? '累计修复 ' + fixItems.length + ' 项' : '查看补丁详情';
+  return {
+    badge: current ? (f.retry || f.transferFailed ? '本地 v' : '已安装 v') + f.installedVersion : '未安装',
+    tone: current ? 'good' : '', current, next, available, summary, count
+  };
+}
+function fixBadge(status) {
+  return '<span class="patch-tag ' + (status.tone || '') + '">' + esc(status.badge) + '</span>';
+}
+function fixShelf(f,n) {
+  const status = patchPresentation(f);
+  return btn(
+    '<i>' + ic('patch') + '</i><div><strong>综合补丁</strong>' + fixBadge(status) +
+    '<small>' + esc(status.summary) + (n ? ' · 另有 ' + n + ' 项更新' : '') + '</small></div>' +
+    '<span>查看补丁 ' + ic('right') + '</span>',
+    'patches', 'patch-shelf fix-shelf' + (status.next || n ? ' incoming' : '')
+  );
 }
 const fixItems = [
   [
@@ -77,17 +92,22 @@ const fixItems = [
 let expandedPatch = '',
   routePick = 'direct',
   patchFlow = null;
-const fixKey = (f) => [data.state.root, data.open.buildId, f.version].join('|');
+const fixKey = (f) => [data.state.root, data.open.buildId, f.installedVersion, f.candidateVersion].join('|');
 const patchRoutes = () => data.crew?.patchRoutes || [];
 const patchPrivacy = '仅本次下载使用。第三方可见你的 IP 和公开文件地址。';
 paths.accel = 'M13 2 4 14h7l-1 8 10-13h-8z';
+function signedDetails(f) {
+  return patchPresentation(f).next ? f.candidateDetails : f.installedDetails;
+}
 function fixList(f) {
+  const details = signedDetails(f);
+  const all = details?.length ? details : fixItems;
   const expanded = expandedPatch === fixKey(f);
-  const items = expanded ? fixItems : fixItems.slice(0, 2);
+  const items = expanded ? all : all.slice(0, 2);
   const title = expanded
     ? '收起详情'
-    : fixItems.length > 2
-      ? '… 展开全部 ' + fixItems.length + ' 项'
+    : all.length > 2
+      ? '… 展开全部 ' + all.length + ' 项'
       : '… 查看修复详情';
   return (
     '<div class="fix-log' +
@@ -101,7 +121,7 @@ function fixList(f) {
           '</span><div><b>' +
           esc(title) +
           '</b>' +
-          (expanded ? '<p>' + esc(detail) + '</p>' : '') +
+          (expanded && detail ? '<p>' + esc(detail) + '</p>' : '') +
           '</div></li>',
       )
       .join('') +
@@ -111,57 +131,37 @@ function fixList(f) {
   );
 }
 function fixCard(f) {
-  const next = f.verified && f.candidateVersion && (f.upgrade || f.installed === false);
+  const status = patchPresentation(f);
+  const { current, next, available } = status;
   const main = f.recovery
     ? action('恢复中断', 'fixRecover', false, 'btn red')
-    : (next
-        ? action(
-            (f.upgrade ? '预览升级 v' : '预览安装 v') + esc(f.candidateVersion),
-            'fixInstall',
-            locked(),
-            'btn red',
-          )
-        : '') +
-      (f.installed
-        ? action('预览回退', 'fixUndo', locked())
-        : f.installed === false && (!next || f.candidateVersion !== f.builtinVersion)
-          ? action('安装内置补丁', 'fixBuiltin', locked(), next ? 'btn' : 'btn red')
-          : '');
-  const detail = f.reason || (f.cached ? '缓存 · ' + f.checkedAt + '　' : '') + (f.source || '');
-  const current = f.verified && !f.offline ? f.route : 'GitHub 直连';
+    : (next ? action(current ? '预览升级' : '预览安装', 'fixInstall', locked(), 'btn red') : '') +
+      (current ? action('预览回退', 'fixUndo', locked())
+       : available && (!next || available !== f.builtinVersion)
+         ? action(next ? '安装内置版 v' + esc(f.builtinVersion) : '安装内置补丁', 'fixBuiltin', locked(), next ? 'btn' : 'btn red')
+         : '');
+  const source = ({
+    '已安装最新补丁': '已是最新版本',
+    '该版本已安装': '版本一致',
+    '已安装更高版本，不能覆盖为旧版。': '所选版本较旧，已保留当前补丁。'
+  })[f.source] || f.source;
+  const detail = f.reason || (f.cached ? '缓存 · ' + f.checkedAt + '　' : '') + (source || '');
+  const route = f.verified && !f.offline ? f.route : 'GitHub 直连';
   const routeButton = f.transferFailed ? '换线重试' : '下载加速';
+  const details = signedDetails(f);
+  const shown = next ? available : current ? f.installedVersion : available;
+  const list = !shown ? '' : details?.length || shown === f.builtinVersion
+    ? fixList(f)
+    : '<div class="fix-upgrade">' + esc(next ? f.notes : f.installedNotes) + '</div>';
   return (
     '<article class="version-card fixes"><div class="vp-title">' +
-    ic('patch') +
-    '<h3>OpenWT 1.0.2 综合补丁 <small>内置 v' +
-    esc(f.version) +
-    '</small></h3><span class="patch-tag ' +
-    (f.installed ? 'good' : f.recovery ? 'bad' : '') +
-    '">' +
-    esc(fixStatus(f)) +
-    '</span></div>' +
-    (f.installedSchema === 2 && f.installedNotes
-      ? '<div class="fix-upgrade"><b>已安装 · ' +
-        esc(f.installedCount) +
-        ' 项修复</b><br>' +
-        esc(f.installedNotes) +
-        '</div>'
-      : f.candidateSchema === 2
-        ? ''
-        : fixList(f)) +
-    (next && f.candidateVersion !== f.builtinVersion
-      ? '<div class="fix-upgrade"><b>v' +
-        esc(f.candidateVersion) +
-        '</b>' +
-        (f.candidateSchema === 2
-          ? ' · ' + esc(f.fixCount) + ' 项修复 · ' + esc(f.targetCount) + ' 个文件<br>'
-          : '　') +
-        esc(f.notes) +
-        '</div>'
-      : '') +
-    (f.installed === false ? '<div class="fix-offline">内置补丁可离线安装，也可拖入补丁包</div>' : '') +
+    ic('patch') + '<h3>综合补丁</h3>' + fixBadge(status) + '</div>' +
+    '<div class="fix-summary">' + esc(status.summary) +
+    (next && status.count > 0 ? ' · 累计修复 ' + esc(status.count) + ' 项' : '') + '</div>' +
+    list +
+    (!current && available && !next ? '<div class="fix-offline">可离线安装，也可拖入补丁包</div>' : '') +
     '<div class="patch-lane"><span>在线更新 · ' +
-    esc(current || 'GitHub 直连') +
+    esc(route || 'GitHub 直连') +
     '</span>' +
     action(ic('accel') + routeButton, 'fixRoute', locked() || f.recovery, 'btn patch-boost') +
     '</div>' +
@@ -261,6 +261,12 @@ function endPatchFlow() {
   patchFlow = null;
 }
 function patchTransfer(d) {
+  if (d.type === 'busy' && /补丁|离线附件/.test(d.label) && data.open?.fixes && !data.open.fixes.recovery) {
+    const pending = { checking: true };
+    const card = document.querySelector('.version-card.fixes');
+    if (card) card.outerHTML = fixCard(pending);
+    document.querySelectorAll('.fix-shelf').forEach(el => { el.outerHTML = fixShelf(pending, 0); });
+  }
   if (d.type === 'patch-transfer') {
     busy = true;
     if (patchFlow?.id !== d.id) {
@@ -401,9 +407,7 @@ function patchPageBody() {
   return (
     '<section class="patch-view">' +
     (data.open.fixes
-      ? '<div class="patch-heading"><b>地勤站 · 游戏版本补丁</b><small>' +
-        esc(data.open.buildId) +
-        '</small></div>'
+      ? ''
       : '<div class="vp-intro"><div><b>地勤站 · 游戏版本补丁</b>' +
         (n ? '<em>' + n + ' 项可更新</em>' : '') +
         '</div><p>' +
@@ -538,6 +542,8 @@ function hubDetails(r, i, h) {
   ];
   if (r.kind === 'paired')
     lines.push(['核心适配器', h.pair?.paired ? '已配套' : r.installed ? '待核验' : '随模组安装']);
+  if (r.roster || r.addsRoster)
+    lines.push(['首发配车', r.roster ? '已配套' : '随配套安装']);
   const ctl = (text, command, disable = false) => action(text, command + ':' + i, locked() || disable);
   return (
     '<div class="hub-detail">' +
@@ -548,6 +554,7 @@ function hubDetails(r, i, h) {
       .map(([k, v]) => '<span>' + k + '</span><span>' + esc(v) + '</span>')
       .join('') +
     '</div><div class="actions">' +
+    (r.id === 'wop.fc' ? aiControlButtons(h.pair) : '') +
     ctl('状态诊断', 'hubExplain') +
     action('反馈问题', 'report-row:' + i) +
     (r.installed || r.rule.pin ? ctl(r.rule.pin ? '解除锁定' : '锁定版本', 'hubPin') : '') +
@@ -555,9 +562,16 @@ function hubDetails(r, i, h) {
       ? ctl(r.latest === r.rule.skip ? '取消忽略' : '忽略此版', 'hubIgnore')
       : '') +
     (r.canUndo ? ctl(r.kind === 'paired' ? '配套回退' : '回退', 'hubUndo', !!r.rule.pin) : '') +
-    (r.canInstall ? ctl('预览安装', 'hubSingle') : '') +
+    (r.canInstall ? ctl(r.addsRoster && r.installed ? '预览升级' : '预览安装', 'hubSingle') : '') +
     '</div></div>'
   );
+}
+function aiControlButtons(pair) {
+  if (pair?.controlsError) return '<span>' + esc(pair.controlsError) + '</span>';
+  if (!pair?.controls) return '';
+  return [['fireControl', '火控调优'], ['command', '陆历指挥与近战']].map(([name,label]) =>
+    action(label + (pair.controls[name] ? ' · 已开启' : ' · 已关闭'), 'hubAi:' + name, locked())
+  ).join('');
 }
 function drawHub() {
   const h = data.open.center,
@@ -643,6 +657,11 @@ function handleCenter(cmd, id) {
   if (!cmd.startsWith('hub')) return false;
   const h = data.open.center,
     r = h.rows[Number(id)];
+  if (cmd === 'hubAi') {
+    const active = h.pair?.controls?.[id];
+    if (!locked() && typeof active === 'boolean') post(cmd, {id, on:!active});
+    return true;
+  }
   if (cmd === 'hubPatchInstall') {
     post(cmd, { value: r.id });
     return true;

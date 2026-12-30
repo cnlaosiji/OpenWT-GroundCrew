@@ -44,14 +44,33 @@ public static class FixesContract
         } catch { key.Dispose();throw; }
     }
 
-    public const string ToolVersion="0.6.9";
+    public const string ToolVersion="0.7.2";
+    internal const string Service="backend/service.py", Settlement="backend/core_settlement.py", Squadrons="backend/squadrons.py";
+    static readonly Version FirstV2 = new("0.6.9"), Current = new(ToolVersion), FirstExpanded = new("0.1.5");
+
+    static void ValidateScope(string version, string minimum, string[] targets, string[] ids) {
+        Check(ValidVersion(minimum) && new Version(minimum)>=FirstV2 && new Version(minimum)<=Current,
+              "不支持的地勤站版本");
+        foreach (var n in targets) {
+            if (n is not (Service or Settlement or Squadrons)) continue;
+            Check(new Version(version)>=FirstExpanded && new Version(minimum)>=new Version("0.6.10"),
+                  "扩展目标需要新版协议");
+            bool ok=n switch {
+                Service => ids.Any(x=>x is "GC102-017" or "GC102-020" or "GC102-033"),
+                Settlement => ids.Contains("GC102-017"),
+                Squadrons => ids.Contains("GC102-032"),
+                _ => false
+            };
+            Check(ok,"缺少对应的修复编号");
+        }
+    }
     internal const string Composer="core/session_composer.py";
     internal static readonly string[] LegacyTargets=["backend/maps.py","core/reactive_gui.py"];
     internal sealed record OriginalSource(string hash, int length);
     internal static readonly Dictionary<string,OriginalSource> Allowed=
         JsonSerializer.Deserialize<Dictionary<string,OriginalSource>>(Assets.Policy)!;
     internal sealed record Catalog(string Version, string Notes, int Size, string Digest,
-        Dictionary<string,string> Members, string[] Includes,int Schema,string[] Targets);
+        Dictionary<string,string> Members, string[] Includes,int Schema,string[] Targets, string Minimum);
     internal static bool Digest(string? h) => h is {Length:64} && h.All(char.IsAsciiHexDigitLower);
     internal static bool ValidVersion(string v) => Regex.IsMatch(v,
         @"\A(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){2}\z") && new Version(v)>=new Version(Target);
@@ -75,11 +94,12 @@ public static class FixesContract
             int schema=d.GetProperty("schema").GetInt32();
             string[] fields=["schema","product","id","version","openwtVersion","buildId","category","cumulative","includes","notes","package","members"];
             string[] targets=LegacyTargets;
+            string minimum="";
             if (schema==1) Fields(d,fields);
             else {
                 Check(schema==2,"不支持的目录协议");
                 Fields(d,[..fields,"minLauncherVersion","targets"]);
-                Check(S(d,"minLauncherVersion")==ToolVersion,"请更新地勤站");
+                minimum=S(d,"minLauncherVersion");
                 targets=d.GetProperty("targets").EnumerateArray().Select(x=>x.GetString()??"").ToArray();
                 Check(targets.Length is >0 and <=32 && targets.Length<=Allowed.Count &&
                     targets.SequenceEqual(targets.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)) &&
@@ -95,6 +115,23 @@ public static class FixesContract
                 ids.Distinct().Count()==ids.Length && ids.All(x=>Regex.IsMatch(x,@"\AGC102-[0-9]{3,5}\z")) &&
                 !string.IsNullOrWhiteSpace(notes) && notes.Length<=4096 &&
                 !notes.Any(c=>char.IsControl(c) && c is not ('\n' or '\r' or '\t')),"补丁身份或范围不符");
+            if (schema==2) ValidateScope(version,minimum,targets,ids);
+            if (new Version(version)>=new Version("0.1.8"))
+                Check(schema==2 && new Version(minimum)>=new Version("0.7.2"),"补丁需要新版地勤站");
+            bool modes=targets.Contains("backend/modes.py"), ground=targets.Contains("backend/ground_player_ai.py");
+            if (ids.Contains("GC102-003") || modes || ground)
+                Check(schema==2 && ids.Contains("GC102-003") && modes && ground &&
+                      new Version(version)>=new Version("0.1.7") && new Version(minimum)>=new Version("0.7.1"),
+                      "普通陆历分房缺少配套目标或版本不符");
+            if (ids.Contains("GC102-037"))
+                Check(schema==2 && new Version(version)>=new Version("0.1.6") &&
+                      new Version(minimum)>=new Version("0.6.11") &&
+                      ids.Contains("GC102-036") && ids.Contains("GC102-019") && ids.Contains("GC102-014") &&
+                      targets.Contains(Composer) && targets.Contains("core/reactive_gui.py"),
+                      "ACES 桥接缺少配套修复或版本不符");
+            if (ids.Contains("GC102-019"))
+                Check(schema==2 && targets.Contains(Composer) && new Version(version)>=FirstExpanded &&
+                      new Version(minimum)>=new Version("0.6.10"),"需要新版会话桥接");
             if (targets.Contains(Composer))
                 Check(schema==2 && targets.Contains("core/reactive_gui.py") && ids.Contains("GC102-014"),"会话桥接缺少配套修复");
             var p=d.GetProperty("package");
@@ -110,7 +147,7 @@ public static class FixesContract
             if (version==Target)
                 Check(Hash(raw)==RawHash && size==ZipSize && hash==ZipHash &&
                     Files.All(k=>members[k.Key]==k.Value),"内置版摘要不符");
-            return new(version,notes,size,hash,members,ids,schema,targets);
+            return new(version,notes,size,hash,members,ids,schema,targets,minimum);
         } catch(Refusal) { throw; }
         catch { throw new Refusal("update_tool"); }
     }
@@ -152,7 +189,8 @@ public static class FixesContract
             var r=row.Value;
             Fields(r,"before","after","edits");
             if (row.Name==Composer) {
-                using var bridge=Parse(Assets.Bridge);
+                using var bridge=Parse(cat.Includes.Contains("GC102-037") ? Assets.Bridge016 :
+                    cat.Includes.Contains("GC102-019") ? Assets.Bridge015 : Assets.Bridge);
                 // Compare typed values and every edit byte; never trust a layout or
                 // an alternative physical preimage provided by a signed attachment.
                 Check(cat.Schema==2 && JsonElement.DeepEquals(r,bridge.RootElement.GetProperty("stock")),
@@ -201,7 +239,7 @@ public static class FixesContract
                     "附件元数据不匹配");
                 if (cat.Schema==2) {
                     if (f.TryGetProperty("schema",out var schema)) Check(schema.GetInt32()==cat.Schema,"元数据版本不同");
-                    if (f.TryGetProperty("minLauncherVersion",out var min)) Check(min.GetString()==ToolVersion,"最低版本不同");
+                    if (f.TryGetProperty("minLauncherVersion",out var min)) Check(min.GetString()==cat.Minimum,"最低版本不同");
                     if (f.TryGetProperty("targets",out var names)) Check(names.EnumerateArray().Select(n=>n.GetString()).SequenceEqual(cat.Targets),"元数据目标不同");
                 }
             } else _=Text.GetString(buf);

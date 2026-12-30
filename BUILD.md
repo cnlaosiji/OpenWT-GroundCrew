@@ -10,14 +10,14 @@
 pwsh -NoProfile -File ./tools/Build-Release.ps1
 ```
 
-0.6.9 的启动阶段和等待计时由 `src/OpenLaunch.cs` 与界面共同显示。免责声明位于启动器设置中。补丁工具为 0.6.9，内置综合补丁仍为 0.1.1。
+0.7.2 的启动阶段和等待计时由 `src/OpenLaunch.cs` 与界面共同显示。免责声明位于启动器设置中。补丁工具为 0.7.2，内置综合补丁仍为 0.1.1。
 
 主项目位于 `src/`，输出为 `delivery/OpenWTLauncher.exe`。构建使用公开的信任锚，不需要私钥或游戏目录。签名清单由发行者另行提供。自行修改后的程序不会得到发行者签名。
 
 ## 内嵌组件
 
-- `fixes-client/` 含 0.6.9 补丁工具的对应源码、目录验签公钥、许可证及构建材料。运行以下命令可重建工具并离线复核 0.1.1。验证涉及的 SDK 版本为 10.0.405，其他版本的产物摘要可能不同。工具使用游戏目录中经过校验的 Python 环境。随包的 runtime.lock 只记录指纹。
-- `src/trusted-fixes/OpenWTFixes.exe` 的 SHA-256 为 `79ea26ebc0822ea8df1067c226b81dc6c193224884ae4cba10636fd7d6400847`。自行更改工具后，应同步检查启动器源码与构建脚本中的摘要。旧的独立工具和新版工具版本不同。
+- `fixes-client/` 含 0.7.2 补丁工具的对应源码、目录验签公钥、许可证及构建材料。运行以下命令可重建工具并离线复核 0.1.1。验证涉及的 SDK 版本为 10.0.405，其他版本的产物摘要可能不同。工具使用游戏目录中经过校验的 Python 环境。随包的 runtime.lock 只记录指纹。
+- `src/trusted-fixes/OpenWTFixes.exe` 的 SHA-256 为 `de32da37a9d3c58a38e2edf9305b9d7b9833961ef522f039addc52b7448eb4a1`。自行更改工具后，应同步检查启动器源码与构建脚本中的摘要。旧的独立工具和新版工具版本不同。
 - `src/trusted-fixes/builtin/` 保留[公开 0.1.1](https://github.com/cnlaosiji/OpenWT-GroundCrew-Updates/releases/tag/groundcrew.fixes.v1_0_2-v0.1.1) 的三件原始附件。`fixes-data/` 提供三份可编辑原文、生成差分的 build.py、ground-rules.json、许可及上游声明。重新生成差分需要自备合法的原始 1.0.2 文件，详见[补丁发行规范](PATCH-RELEASE.md)。构建启动器不需要重新生成差分。
 - `downloads/launcher.json` 保留独立签名的网盘入口，更换启动器版本无需重写它。
 - `tools/patch_pointer.py` 用已有签名和原始数据包生成或复核独立的补丁静态目录。工具只在本地运行，依赖 Python 3.10 以上、PowerShell 7.5 以上及 .NET 10 x64。详见[更新入口与回滚](PATCH-RELEASE.md#静态目录与回滚)。启动器无需安装这套发布工具。

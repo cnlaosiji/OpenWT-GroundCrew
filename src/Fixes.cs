@@ -6,7 +6,7 @@ namespace Wop;
 sealed class Fixes : IDisposable
 {
     public const string Version = "0.1.1";
-    const string ExeDigest = "79ea26ebc0822ea8df1067c226b81dc6c193224884ae4cba10636fd7d6400847";
+    const string ExeDigest = "de32da37a9d3c58a38e2edf9305b9d7b9833961ef522f039addc52b7448eb4a1";
     const string PackageDigest = "3ceb70ecaf319303d3514634179016777a88ab0d96575a8425bdc2d35167eaf3";
     public static bool Supported(OpenWt ctx) => ctx.Manifest.Str("buildId") == Standalone.Target && ctx.Manifest.Str("openwtVersion") == "1.0.2";
     public sealed class Refusal(string code, string text) : IOException(text) { public string Code { get; } = code; }
@@ -209,6 +209,36 @@ sealed class Fixes : IDisposable
         if (removed.Length > 0) rows.Add("恢复原件 " + removed.Length + " 个\n" + string.Join("\n", removed));
         return string.Join("\n\n", rows);
     }
+    // Optional presentation data only. The catalog and the embedded client authorize changes.
+    static FixesTransport.Release WithDetails(FixesTransport.Release release, byte[] bytes)
+    {
+        Require(bytes.Length == release.Files[2].Length && Convert.ToHexStringLower(SHA256.HashData(bytes)) == release.Files[2].Hash,
+            "读取修复明细时补丁内容已变。");
+        release = release with { Details = release.Includes.Select((key,i) => new[] { key, i == 0 ? release.Notes : "" }).ToArray() };
+        using var zip = new ZipArchive(new MemoryStream(bytes, false));
+        var member = zip.GetEntry("fixes.json");
+        if (member == null || member.Length is <= 0 or >= 524288) return release;
+        try
+        {
+            using var stream = member.Open();
+            var raw = new byte[member.Length];
+            stream.ReadExactly(raw);
+            using var doc = JsonDocument.Parse(raw, new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 16 });
+            if (!doc.RootElement.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array) return release;
+            var index = new Dictionary<string, string[]>(StringComparer.Ordinal);
+            foreach (var item in items.EnumerateArray())
+            {
+                if (!item.TryGetProperty("id", out var id) || id.GetString() is not string key || !release.Includes.Contains(key)) continue;
+                string Text(string k) => item.TryGetProperty(k, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()!.Trim() : "";
+                var title = Text("title");
+                var scope = Text("scope");
+                if (title.Length is > 0 and <= 256 && scope.Length <= 4096) index.TryAdd(key, [title, scope]);
+            }
+            return release with { Details = release.Includes.Select(id => index.GetValueOrDefault(id) ?? new[] { id, "" }).ToArray() };
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return release; }
+    }
+
     static FixesTransport.Release ReadInstalled(OpenWt ctx, string catalog, int schema, string actual, string[] files)
     {
         var path = ctx.At("work/" + Station.CumulativeId + "/" + catalog + ".bundle");
@@ -217,7 +247,14 @@ sealed class Fixes : IDisposable
         var release = FixesTransport.Signed(JsonSerializer.SerializeToUtf8Bytes(new { schema = 1, catalog = parts![0], signature = Encoding.ASCII.GetString(parts[1]) }), schema);
         Require(release.Version == actual && release.Targets.SequenceEqual(files) && release.Files[0].Hash == catalog &&
             release.Files[2].Length == parts[2].Length && Convert.ToHexStringLower(SHA256.HashData(parts[2])) == release.Files[2].Hash, "已安装补丁与签名记录不符。");
-        return release;
+        return WithDetails(release, parts[2]);
+    }
+    internal void VerifyHistoricalState()
+    {
+        Require(installed==false || installedRelease!=null &&
+            (installedRelease.Version=="0.1.6" && installedCatalog=="4edd183199f9afd606bcd678428397fa049249e800fb8c91c5f6b9792404df1d" ||
+             installedRelease.Version=="0.1.7" && installedCatalog=="99865133c443726f8c9a1f9b185852feb784efecda292f25c8d8382d231f7a23"),
+            "现有陆战 AI 与综合补丁不匹配，请用原配套启动器检查。");
     }
     FixesTransport.Release? installedRelease;
     bool? installed;
@@ -248,6 +285,8 @@ sealed class Fixes : IDisposable
         installedSchema,
         installedTargets,
         installedNotes = installedRelease?.Notes ?? "",
+        installedDetails = installedRelease?.Details,
+        candidateDetails = candidate?.Details,
         installedCount = installedRelease?.Includes.Length ?? 0,
         candidateVersion,
         candidateSchema = candidate?.Schema ?? 0,
@@ -286,7 +325,13 @@ sealed class Fixes : IDisposable
             installed = report.Flag("installed"); installedVersion = report.Str("installedVersion");
             installedSchema = report["installedSchema"]!.GetValue<int>(); installedTargets = Paths(report, "installedTargets");
             installedCatalog = InstalledCatalog(ctx, installedVersion);
-            if (installedSchema == 2) installedRelease = ReadInstalled(ctx, installedCatalog, installedSchema, installedVersion, installedTargets);
+            if (installedSchema == 2)
+            {
+                installedRelease = ReadInstalled(ctx, installedCatalog, installedSchema, installedVersion, installedTargets);
+                if (installedTargets.Contains("core/session_composer.py"))
+                    Require(FixesTransport.BridgeVersion(Digest(ctx.At("core/session_composer.py"))) ==
+                        FixesTransport.ExpectedBridge(installedRelease), "桥接文件与已装版本不符。");
+            }
             if (verified && candidate != null && installed == true && (!Newer || candidate.Schema < installedSchema)) Invalidate();
             return true;
         }
@@ -316,7 +361,7 @@ sealed class Fixes : IDisposable
         Require(result.Str("sha256") == Hash(Inside(folder, Station.CumulativeId + ".zip")), "补丁包摘要不一致");
         if (version == Version) FixesTransport.MatchBuiltin(folder);
         if (!IsNewCandidate(release)) { Invalidate(); source = "该版本已安装"; return; }
-        candidate = release;
+        candidate = release.Schema == 2 ? WithDetails(release, CrewRelease.Bounded(Inside(folder, Station.CumulativeId + ".zip"), 1 << 20)) : release;
         candidateVersion = version;
         local = folder; verified = true;
         notes = version == Version ? BuiltinNotes : result.Str("notes");
@@ -439,11 +484,13 @@ sealed class Fixes : IDisposable
         var after = install ? candidate!.Targets : Array.Empty<string>();
         var afterCatalog = install ? candidate!.Files[0].Hash : "";
         var afterSchema = install ? candidate!.Schema : 0;
+        ExistingPair.RequireMutable(ctx);
         var target = install ? candidateVersion : "";
         var verb = !install ? "回退" : installed == true ? "升级" : "安装";
         progress("正在预检版本补丁");
         try
         {
+            ExistingPair.RequireMutable(ctx);
             var preview = await Invoke(ctx, "preview-" + op, folder);
             var token = preview.Str("token");
             Require(preview.Str("installedVersion") == original && preview["installedSchema"]!.GetValue<int>() == originalSchema && Paths(preview, "installedTargets").SequenceEqual(before) && InstalledCatalog(ctx, original) == installedCatalog, "安装状态已变化，请重新预览");
@@ -463,6 +510,7 @@ sealed class Fixes : IDisposable
             }
             Stop.ThrowIfCancellationRequested();
             ctx.Available(); progress("正在" + verb + "并复核版本补丁");
+            ExistingPair.RequireMutable(ctx);
             var done = await Invoke(ctx, op, folder, token);
             if (install) Match(done, candidate!);
             Invalidate();

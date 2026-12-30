@@ -8,9 +8,12 @@ if ((Get-ChildItem -LiteralPath $src -Recurse -Force -Attributes ReparsePoint)){
 function Assert-SourceHash([string]$Name,[string]$Expected){
  if ((Get-FileHash -LiteralPath (Join-Path $src $Name)).Hash -ne $Expected){throw "Unexpected input $Name"}
 }
+if ((Get-ChildItem "$src/scripts" -Directory -Filter 'ai*') -or (Test-Path "$src/trust/versions.json") -or (Get-ChildItem "$src" -Recurse -File -Filter 'wop.fc*.zip')){throw 'Unexpected private files'}
 Assert-SourceHash 'trust/original-art.sha256.json' '15230d81d4bb70a8164e51bae4efe545cbd87f83a8bd2dd95b25577f45f93d9a'
-Assert-SourceHash 'trusted-fixes/OpenWTFixes.exe' '79ea26ebc0822ea8df1067c226b81dc6c193224884ae4cba10636fd7d6400847'
-Assert-SourceHash 'trust/fixes-targets.json' '5e0d8c7af4f9ff7228322406e72867368060fbdbdc464282dd2cf058db65ca47'
+Assert-SourceHash 'trusted-fixes/OpenWTFixes.exe' 'de32da37a9d3c58a38e2edf9305b9d7b9833961ef522f039addc52b7448eb4a1'
+Assert-SourceHash 'trust/fixes-bridge016.json' 'b0630ecca3957e59b9db246582d704facaf0110284edf0ea432057ddf0a440a1'
+Assert-SourceHash 'trust/fixes-bridge015.json' '2648d0797ff00a66fb08494889a691fad37ef9967c896df3b715cd653a6e5fa2'
+Assert-SourceHash 'trust/fixes-targets.json' '74c88a132f8a3502add69143cb718b6ae63c139b8cc9c690585ea2b3ff52bb62'
 Assert-SourceHash 'trust/fixes-bridge.json' 'dbb21d58b4e66ac1122d83f703468118c0c9dc3cfcd6f91c1440b400b1198eac'
 Assert-SourceHash 'Shell.TitleBar.cs' '8badc1bb9e4b5106c47d1f42892b37c95ed928fdbe444ed2859fd9804cab2ae4'
 Assert-SourceHash 'trusted-fixes/builtin/fixes-catalog.json' 'afb2c06143320cf0a67f63fb1ae316f30ca4acf16859620c655e05f0345fbd6e'
@@ -44,7 +47,7 @@ try{
  & $Dotnet @argList
  if($LASTEXITCODE){throw 'Release build failed'}
  $exe="$build/out/WOPLauncher.exe"
- if((Get-Item $exe).VersionInfo.FileVersion -ne '0.6.9.0'){throw 'Wrong version'}
+ if((Get-Item $exe).VersionInfo.FileVersion -ne '0.7.2.0'){throw 'Wrong version'}
  $page=Get-Content 'ui/generated.html' -Raw
  if($page -match 'data:image/(png|jpeg|avif|webp)|art-local|GC_ART_DIR'){throw 'Unexpected static game art'}
  New-Item -ItemType Directory -Path "$out/notices" |Out-Null

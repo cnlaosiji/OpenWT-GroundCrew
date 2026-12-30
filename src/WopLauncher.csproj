@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AssemblyName>WOPLauncher</AssemblyName>
-    <Version>0.6.9</Version>
+    <Version>0.7.2</Version>
     <DefineConstants Condition="'$(StationIsolated)'=='true'">$(DefineConstants);STATION_ISOLATED</DefineConstants>
     <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>
     <CrewPage>ui/generated.html</CrewPage>
@@ -30,6 +30,8 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26"/>
     <PackageReference Include="ZstdSharp.Port" Version="0.8.7" />
     <EmbeddedResource Include="trust/fixes-bridge.json" LogicalName="groundcrew.fixes.bridge" />
+    <EmbeddedResource Include="trust/fixes-bridge016.json" LogicalName="groundcrew.fixes.bridge016" />
+    <EmbeddedResource Include="trust/fixes-bridge015.json" LogicalName="groundcrew.fixes.bridge015" />
     <EmbeddedResource Include="trust/fixes-targets.json" LogicalName="groundcrew.fixes.targets" />
     <EmbeddedResource Include="trust/original-art.sha256.json" LogicalName="original-art.sha256.json" />
     <EmbeddedResource Include="licenses/*.txt" LogicalName="licenses/%(Filename)%(Extension)" />

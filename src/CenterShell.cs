@@ -14,6 +14,11 @@ sealed partial class Shell
         }
         if (c.Action == "hubStatus")
         {
+            if (Fixes.Supported(ctx))
+            {
+                Progress("读取版本补丁状态");
+                await ctx.Fixes.Refresh(ctx);
+            }
             Progress("核对原生加载清单及火控配套状态");
             await hub.Diagnose(ctx); return null;
         }

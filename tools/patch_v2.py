@@ -5,17 +5,17 @@ import argparse,json,sys,io,zipfile
 import patch_pointer as p
 from patch_pointer import bounded,require,sha,fields,decode,version,ZIP,INDEX,SIG
 
-STATIC_URL=p.STATIC_URL.removesuffix('latest.json')+'latest-v2.json'
-LOCK='5e0d8c7af4f9ff7228322406e72867368060fbdbdc464282dd2cf058db65ca47'
+STATIC_URL=p.STATIC_URL.removesuffix('latest.json')+'latest-v2-072.json'
+LOCK='74c88a132f8a3502add69143cb718b6ae63c139b8cc9c690585ea2b3ff52bb62'
 def validate(d):
     fields(d,'schema id product version buildId openwtVersion category cumulative includes notes package members targets minLauncherVersion')
     require(type(d['schema'])==int and d['schema']==2 and version(d['version'])>=(0,1,3),'v2 identity')
-    require(d['minLauncherVersion']=='0.6.9','unsupported launcher requirement')
+    require(d['minLauncherVersion']=='0.7.2' and version(d['version'])>=(0,1,8),'unsupported launcher requirement')
     policy=bounded(Path(__file__).resolve().parent.parent/'fixes-client/targets.json',65536)
     require(sha(policy)==LOCK,'unexpected target policy')
     names=decode(policy)
-    ref=bounded(Path(__file__).resolve().parent.parent/'fixes-client/bridge.json',65536)
-    require(sha(ref)=='dbb21d58b4e66ac1122d83f703468118c0c9dc3cfcd6f91c1440b400b1198eac','bridge mismatch')
+    ref=bounded(Path(__file__).resolve().parent.parent/'fixes-client/bridge016.json',65536)
+    require(sha(ref)=='b0630ecca3957e59b9db246582d704facaf0110284edf0ea432057ddf0a440a1','bridge mismatch')
     t=d['targets']
     require(type(t)==list and 1<=len(t)<=32 and all(type(k)==str and k in names for k in t) and t==sorted(set(t)),'unauthorized targets')
     require('core/mode_gui.py' not in t,'core/mode_gui.py 由火控适配器 pins.stock 锁定，完成火控共存验证前禁止发行')
@@ -30,8 +30,8 @@ def reserved_guard(delta):
     for group in ('before','changes'):
         require(type(delta[group])==dict and 'core/mode_gui.py' not in delta[group],'core/mode_gui.py 保留文件不得列为依赖或修改项，火控共存验证尚未完成')
 def bridge_check(d,payload):
-    ref=bounded(Path(__file__).resolve().parent.parent/'fixes-client/bridge.json',65536)
-    require(sha(ref)=='dbb21d58b4e66ac1122d83f703468118c0c9dc3cfcd6f91c1440b400b1198eac','unknown bridge')
+    ref=bounded(Path(__file__).resolve().parent.parent/'fixes-client/bridge016.json',65536)
+    require(sha(ref)=='b0630ecca3957e59b9db246582d704facaf0110284edf0ea432057ddf0a440a1','unknown bridge')
     with zipfile.ZipFile(io.BytesIO(payload)) as z:
         require(sorted(z.namelist())==['FIXES.md','delta.json','fixes.json'],'only three data members')
         entry=z.getinfo('delta.json')
@@ -72,7 +72,7 @@ def run():
     bridge_check(d,items[ZIP])
     p.client_check(items,d,None)
     if a.out:
-        require(a.out.name=='latest-v2.json','separate v2 filename required')
+        require(a.out.name=='latest-v2-072.json','separate v2 filename required')
         p.save(a.out,raw)
     print(json.dumps(dict(ok=True,version=d['version'],transition=change,sha256=sha(raw),targets=d['targets'])))
 if __name__=='__main__':

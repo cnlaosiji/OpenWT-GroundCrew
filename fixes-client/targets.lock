@@ -47,6 +47,10 @@
     "hash": "d1b543769dae78642da0423865e83be58fbefebf25cbd6f58e275b58df9a5d2c",
     "length": 18148
   },
+  "backend/core_settlement.py": {
+    "hash": "69f979f7304b98b1d20b0a0d841f7d38688e784cb35672149e4ae847476a5ff7",
+    "length": 2879
+  },
   "backend/crew_replenish.py": {
     "hash": "91de0e960aa0e7fdfbfa8bf003cf0290d301ab84def37e35134ee8a58308c83a",
     "length": 7172
@@ -95,6 +99,10 @@
     "hash": "81bc08dfb5be6164e295c8bef34cca897f278cdce59e2d02565205b8b5b47799",
     "length": 17880
   },
+  "backend/service.py": {
+    "hash": "f173895dafe1d520da4d8bea7b6a6717a8fbec97fe5034032baa63717ec5078a",
+    "length": 313738
+  },
   "backend/spawn_layouts.py": {
     "hash": "9b306e4db13968fe42f1da4d71f46fc27775c129ae67b393dec2bbcd812d6b54",
     "length": 18243
@@ -102,6 +110,10 @@
   "backend/spawn_points.py": {
     "hash": "d68a9d57fd245f09ed2cc9bfe871e05d9ba265bd68c8b550e3ca9ba2925ad7bd",
     "length": 26016
+  },
+  "backend/squadrons.py": {
+    "hash": "f0dd70a1fe4b52a61445c4e62c7b218b1c09d4c7ac18ee260f92ac7429dc8e63",
+    "length": 8825
   },
   "backend/support_control.py": {
     "hash": "f30ed09de79cc887419c057c6109284a74355374c0e698fbef7be010aff03732",
