@@ -4,6 +4,8 @@
 
 **[下载 Windows 版](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/download/v0.7.5/OpenWT-GroundCrew-0.7.5-win-x64.zip)**　·　[最新版本](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/latest)　·　[安装说明](INSTALL.md)　·　[反馈问题](https://github.com/cnlaosiji/OpenWT-GroundCrew/issues/new/choose)
 
+**QQ 反馈群：`535533067`**　主要收集地勤站启动器和综合修复补丁的详细反馈与 Bug 报告。反馈时请尽量附上版本号、复现步骤和报错截图。
+
 ![地勤站启动首页，左侧切换模组和更新，右侧调整画质并启动游戏](docs/screenshots/home.png)
 
 ## 0.7.5 有什么新变化？
