@@ -14,6 +14,8 @@ static class ExistingPair
         ["2.0.1"] = new("1c07871e1b52518c4610bee77d8e5b64f0068a1266b30314c48cac3aad415f32","206f72b6707ef3c1e1cf552fbd68a0b34c3d0cc898850d2c56e03fb751c3913e","b9d079e59752c10e8d2f8d0754f5cbb53d588a2f3bef5c0cab5b03f42edd2967"),
         ["2.1.0"] = new("4fa02a2f4cf9b773e53d10cf496534d8f38514fffdac7997ee4d1c5c4cff36a3","3a95623a2bc862f0e86a8491357b9b292c65daf216fd18d6ff2497aceca63d03","d9d0ddf26a3ab3919514e624853ea5278250be03127117011cad2a7932f510ec"),
         ["2.1.1"] = new("f0e61b306a6d64bfe4ae070dbd3b5ce76811664d374535d27feb4494fbaa4d71","8785ca0200107a44fe211ae8ca3fc41c0eb51539be6c55da853b780335fa2230","6e943f287fb5a452b0e6893ea69d303beefefa0d90de6f66f3d3f7dda1d07476"),
+        ["2.1.2"] = new("3bd06453489542d8c737ffbe7f17129385fac97a0f2e7cc5df028f0558e4d6b3","f233017bfc4205101d1c790e78dc6b2e1a56c2157e8a367db0cec6813bbd8d10","95af78f942037ce32c64cf27885426f349041b5933e10cf742a1d9ab8e847426"),
+        ["2.1.3"] = new("fd0fd18513b7b9f9c0fdafe3b3017b6c3e2263237e3ba4eaa164a76b826c4bf5","b1b4b6ac5a80320feeb7c127b21e8005bf8268922b1d9e949acd93bf7004b81c","f08eff1a1b8804887261de7a55c353de0e4e9ceb94e2750df4ba2f109a57d223"),
     };
     static string? Fingerprint(OpenWt ctx,string name)
     {
@@ -70,7 +72,7 @@ static class ExistingPair
     {
         var state=Validate(ctx);
         await ctx.Fixes.Refresh(ctx,true);
-        ctx.Fixes.VerifyHistoricalState();
+        ctx.Fixes.VerifyHistoricalState(state.Str("version"));
         var library=await ctx.Tool(OpenWt.ModTool,["library"]);
         var rows=library.Rows("mods").Where(m=>m.Str("id")==SignedIndex.Fire && !m.Flag("missing")).ToArray();
         Require(library.Flag("ok") && rows.Length==1 && rows[0].Str("error")=="" &&

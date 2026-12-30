@@ -374,6 +374,11 @@ function modPage(lock) {
     '</div></div>'
   );
 }
+function diagnosticPanel() {
+  return '<section class="gc-diagnostics"><div><strong>启动诊断</strong>' +
+    '<small data-diagnostic-result role="status">最近一次检查或启动 · 脱敏后仅保存到本地</small></div>' +
+    btn(ic('down') + '导出日志', 'diagnostic-export', 'btn') + '</section>';
+}
 function launcherDisclaimer() {
   return (
     '<section class="gc-disclaimer" aria-labelledby="notice-title">' +
@@ -390,14 +395,14 @@ function settings() {
   if (!data.state) {
     pop(
       '启动器设置',
-      launcherDisclaimer(),
+      diagnosticPanel() + launcherDisclaimer(),
       btn('关闭', 'close') + btn('选择游戏目录', 'selectGameFolder', 'btn red'),
     );
     return;
   }
   pop(
     '启动器设置',
-    '<label for="repo">增强补丁的公开 GitHub 仓库</label><input id="repo" placeholder="https://github.com/owner/repo" value="' +
+    diagnosticPanel() + '<label for="repo">增强补丁的公开 GitHub 仓库</label><input id="repo" placeholder="https://github.com/owner/repo" value="' +
       esc(data.source || '') +
       '"><small>留空时仅使用本地补丁。请只填写可信发布者的仓库。</small><p><label><input id="auto" type="checkbox" ' +
       (data.checkMods ? 'checked' : '') +
@@ -447,6 +452,12 @@ const commands = {
 document.addEventListener('click', (e) => {
   const k = e.target.closest('[data-action]')?.dataset.action;
   if (!k) return;
+  if (k === 'diagnostic-export') {
+    const status = dlg.querySelector('[data-diagnostic-result]');
+    if (status) status.textContent = busy ? '正在处理其他任务，请稍后导出。' : '请选择保存位置…';
+    if (!busy) post(k);
+    return;
+  }
   if (patchClick(k)) return;
   if (guideClick(k, e.target.closest('[data-action]'))) return;
   if (feedbackClick(k)) return;
@@ -476,6 +487,12 @@ dlg.oncancel = (e) => {
   }
 };
 bridge.addEventListener('message', ({ data: d }) => {
+  if (d.type === 'diagnostic-result') {
+    const status = dlg.querySelector('[data-diagnostic-result]');
+    if (dlg.open && status) status.textContent = d.message;
+    else show(d.message);
+    return;
+  }
   if (d.type === 'launch') {
     receiveLaunch(d.launch);
     return;
@@ -542,7 +559,12 @@ bridge.addEventListener('message', ({ data: d }) => {
     return;
   }
   if (d.type === 'error') {
-    pop('操作提示', esc(d.message), btn('反馈问题', 'report-launcher', 'btn') + btn('关闭', 'close', 'btn'));
+    if (d.diagnostic) {
+      const [title,...lines] = d.message.split('\n');
+      pop(title, '<div class="gc-failure">' + lines.map(line => '<p>' + esc(line) + '</p>').join('') +
+          '</div><small data-diagnostic-result role="status">导出前自动脱敏，仅保存到本地</small>',
+        btn(ic('down') + '导出日志','diagnostic-export','btn red') + btn('反馈问题','report-launcher','btn') + btn('关闭','close','btn'));
+    } else pop('操作提示', esc(d.message), btn('反馈问题', 'report-launcher', 'btn') + btn('关闭', 'close', 'btn'));
     return;
   }
   if (data.state?.root !== d.state?.root) {

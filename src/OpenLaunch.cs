@@ -16,11 +16,12 @@ sealed class OpenLaunch
     readonly byte[] buffer = new byte[8192];
     long position;
     bool skipLine, resync, sawClient, reportedClient;
-    string diagnostic = "";
+    internal LaunchDiagnostics Run {get;}
     Step step;
     public OpenLaunch(string root)
     {
-        log = Inside(root, "logs/launcher-263.log");
+        Run=new LaunchDiagnostics(root,LaunchDiagnostics.Mode.Start);
+        log = Inside(root, LaunchDiagnostics.Log);
         work = Inside(root, "work");
         request = Inside(root, "work/offline263-active.request");
         cache = Inside(root, "work/mod-cache");
@@ -55,11 +56,6 @@ sealed class OpenLaunch
             if (!checking || space < 0 || !DateTimeOffset.TryParse(line[..space], out var time) ||
                 time.UtcDateTime < began.AddSeconds(-1) || time.UtcDateTime > DateTime.UtcNow.AddSeconds(2)) return;
             resync = false;
-        }
-        if (line.Contains("Unverified mode GUI source "))
-        {
-            var detail = OpenWt.Diagnostic(line);
-            if (detail != line) diagnostic = detail;
         }
         if (checking) Advance(Step.Check);
         else if (line.Contains("离线存档入口预检通过")) Advance(Step.Mods);
@@ -136,10 +132,13 @@ sealed class OpenLaunch
     public string? ExitProblem(int code)
     {
         if (!sawClient) ReadAdded();
-        if (code != 0 && diagnostic != "") return diagnostic + "（退出码 " + code + "）";
-        if (code != 0) return (sawClient || reportedClient ? "游戏异常退出" : "OpenWT 启动失败") + "（退出码 " + code + "）。\n请查看 logs/launcher-263.log。";
-        if (!sawClient && !reportedClient) return "OpenWT 已退出，未检测到客户端启动。\n请检查 logs/launcher-263.log。";
-        return null;
+        Run.Stage=step switch {
+            Step.Check=>LaunchDiagnostics.Phase.Environment,Step.Mods=>LaunchDiagnostics.Phase.Mods,
+            Step.Cache or Step.Compose=>LaunchDiagnostics.Phase.Cache,Step.Client=>LaunchDiagnostics.Phase.Client,
+            _=>LaunchDiagnostics.Phase.Prepare};
+        bool seen=sawClient||reportedClient;
+        var message=Run.Complete(code,seen,!seen);
+        return code!=0||!seen?message:null;
     }
     internal static bool IsSelectedClient(string root, string? path) =>
         path != null && CI.Equals(Path.GetFullPath(path), Path.Combine(root, "client", "win64", "aces.exe"));

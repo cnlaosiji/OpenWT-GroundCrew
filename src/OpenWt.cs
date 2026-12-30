@@ -137,29 +137,22 @@ sealed class OpenWt(Game game, string? testSettings = null)
         }
         return psi;
     }
-    public long LogOffset()
-    {
-        var file = new FileInfo(At("logs/launcher-263.log")); return file.Exists ? file.Length : 0;
-    }
-    public string ReadLog(long offset)
-    {
-        try
-        {
-            using var f = File.Open(At("logs/launcher-263.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            f.Position = Math.Max(offset, f.Length - 4096);
-            using var r = new StreamReader(f); return r.ReadToEnd().Trim();
-        }
-        catch { return ""; }
-    }
+    public LaunchDiagnostics? Recent { get; set; }
+    internal LaunchDiagnostics Begin(LaunchDiagnostics.Mode action) =>
+        Recent=new LaunchDiagnostics(Root,action){Recognized=Fixes.Supported(this)};
     public async Task<string> Preflight()
     {
-        long offset = LogOffset();
-        using var p = Process.Start(Entry(true)) ?? throw new IOException("无法调用 OpenWT 环境检查");
-        await p.WaitForExitAsync();
-        var tail = ReadLog(offset);
-        LastCheck = (p.ExitCode == 0 ? "检查通过" : "检查失败") + " · " + DateTime.Now.ToString("HH:mm:ss");
-        if (p.ExitCode != 0) throw new IOException($"环境检查失败（{p.ExitCode}）\n{tail}");
-        return tail.Length == 0 ? "OpenWT 环境检查通过" : tail;
+        var run=Begin(LaunchDiagnostics.Mode.Manual);
+        run.Stage=LaunchDiagnostics.Phase.Environment;
+        try{
+            using var p=Process.Start(Entry(true))??throw new IOException("无法调用 OpenWT 环境检查");
+            await p.WaitForExitAsync();
+            string failure=run.Complete(p.ExitCode);
+            LastCheck=(p.ExitCode==0?"检查通过":"检查失败")+" · "+DateTime.Now.ToString("HH:mm:ss");
+            if(p.ExitCode!=0)throw new LaunchProblem(failure);
+            return "OpenWT 环境检查通过。";
+        }
+        catch(Exception ex) when(ex is not LaunchProblem and not OutOfMemoryException){throw new LaunchProblem(run.Failed(ex));}
     }
     public async Task<JsonObject> Tool(string tool, string[] args, bool plan = false)
     {

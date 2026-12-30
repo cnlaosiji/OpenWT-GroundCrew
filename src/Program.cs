@@ -150,7 +150,7 @@ sealed partial class Shell : Window
         if (health) { Application.Current.Shutdown(5); return; }
         if (smokeResult != null) { File.WriteAllText(smokeResult, e.ToString()); Close(); return; }
         if (open != null) message = OpenWt.Diagnostic(message);
-        Send(new { type = "error", message });
+        Send(new { type = "error", message, diagnostic=e is LaunchProblem });
     }
     void Display(string? message = null)
     {
@@ -180,6 +180,7 @@ sealed partial class Shell : Window
     async Task Handle(Command c, string[]? drop = null)
     {
         if (health) { if (c.Action == "init") await Probe(); return; }
+        if (c.Action=="diagnostic-export"){await ExportDiagnostics(c,drop);return;}
         if (phase == "arming") return;
 #if STATION_ISOLATED
         if(c.Action is "folder" or "start" or "settings" or "owCheck" or "owDelta" or "owDecals" or "owGithubFile" or "owGit" or "fixBuiltin" or "fixForce" or "fixOnline" or "fixOffline" or "fixInstall" or "fixUndo" or "fixRecover" or "hubOnline" or "owExport" or "feedback-open" or "feedback-copy" or "gc-link" or "owDrop" or "owAdd" or "owDir"){
@@ -310,6 +311,8 @@ sealed partial class Shell : Window
         }
         catch (Exception e)
         {
+            if(open!=null && c.Action is ("start" or "owCheck") && e is not (LaunchProblem or OperationCanceledException or System.ComponentModel.Win32Exception {NativeErrorCode:1223}) && open.Recent!=null)
+                e=new LaunchProblem(open.Recent.Failed(e));
             if (open != null || c.Action is "import" or "download" or "importMod" or "undo" or "toggle")
             {
                 try { if (!c.Action.StartsWith("hq", StringComparison.Ordinal)&& !c.Action.StartsWith("quick-",StringComparison.Ordinal)) await Scan(); Display(); }

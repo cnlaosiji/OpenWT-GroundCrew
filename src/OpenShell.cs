@@ -64,6 +64,7 @@ sealed partial class Shell
             ShowLaunch(monitor.Initial(lease != null,Elapsed()));
             if (lease != null)
             {
+                ctx.Recent!.Stage=LaunchDiagnostics.Phase.Patch;
                 var patch = ctx.Fixes.Refresh(ctx,true);
                 while (!patch.IsCompleted && IsLoaded)
                 {
@@ -75,11 +76,14 @@ sealed partial class Shell
             if(!IsLoaded)return;
             if (ExistingPair.Present(ctx))
             {
+                ctx.Recent!.Stage=LaunchDiagnostics.Phase.Pair;
                 ShowLaunch(monitor.Initial(false, Elapsed()) with { Label = "核对陆战 AI 配套" });
                 await ExistingPair.BeforeLaunch(ctx);
                 if(!IsLoaded)return;
             }
             ShowLaunch(monitor.Initial(false,Elapsed()));
+            ctx.Recent=monitor.Run;
+            monitor.Run.Recognized=Fixes.Supported(ctx);
             using var process = Process.Start(ctx.Entry(false)) ?? throw new IOException("OpenWT 启动失败");
             var ended = process.WaitForExitAsync();
             while (IsLoaded)
@@ -108,7 +112,7 @@ sealed partial class Shell
                 else await Task.WhenAny(ended,Task.Delay(next.Active?2000:1000));
             }
             if(!IsLoaded)return;
-            if(monitor.ExitProblem(process.ExitCode) is {} problem)throw new IOException(problem);
+            if(monitor.ExitProblem(process.ExitCode) is {} problem)throw new LaunchProblem(problem);
             ShowLaunch(monitor.Finishing());
         }
         catch
@@ -125,6 +129,7 @@ sealed partial class Shell
     async Task<string?> OpenAction(Command c, string[] dropped, CancellationToken token)
     {
         var ctx = open!;
+        if(c.Action is "owCheck" or "start")ctx.Begin(c.Action=="start"?LaunchDiagnostics.Mode.Start:LaunchDiagnostics.Mode.Manual);
         var key = c.Id ?? ""; var value = c.Value ?? "";
         if (c.Action.StartsWith("fix", StringComparison.Ordinal))
         {
@@ -197,8 +202,8 @@ sealed partial class Shell
         {
             Progress("检查 OpenWT 环境与模组");
             ctx.Available();
-            if(Fixes.Supported(ctx))await ctx.Fixes.Refresh(ctx,true);
-            if (ExistingPair.Present(ctx)) await ExistingPair.BeforeLaunch(ctx);
+            if(Fixes.Supported(ctx)){ctx.Recent!.Stage=LaunchDiagnostics.Phase.Patch; await ctx.Fixes.Refresh(ctx,true);}
+            if (ExistingPair.Present(ctx)){ctx.Recent!.Stage=LaunchDiagnostics.Phase.Pair; await ExistingPair.BeforeLaunch(ctx);}
             var report = await ctx.Preflight();
             await Ask("环境检查通过", report, []); return null;
         }

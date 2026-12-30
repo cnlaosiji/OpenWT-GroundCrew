@@ -817,7 +817,7 @@ function handleOpen(k) {
     owPrefs: () =>
       pop(
         '启动器设置',
-        '<p>当前目录</p><p class="report">' +
+        diagnosticPanel() + '<p>当前目录</p><p class="report">' +
           esc(data.state.root) +
           '</p><p><label><input id="auto" type="checkbox" ' +
           (data.checkMods ? 'checked' : '') +

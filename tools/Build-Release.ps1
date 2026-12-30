@@ -47,7 +47,7 @@ try{
  & $Dotnet @argList
  if($LASTEXITCODE){throw 'Release build failed'}
  $exe="$build/out/WOPLauncher.exe"
- if((Get-Item $exe).VersionInfo.FileVersion -ne '0.7.2.0'){throw 'Wrong version'}
+ if((Get-Item $exe).VersionInfo.FileVersion -ne '0.7.5.0'){throw 'Wrong version'}
  $page=Get-Content 'ui/generated.html' -Raw
  if($page -match 'data:image/(png|jpeg|avif|webp)|art-local|GC_ART_DIR'){throw 'Unexpected static game art'}
  New-Item -ItemType Directory -Path "$out/notices" |Out-Null

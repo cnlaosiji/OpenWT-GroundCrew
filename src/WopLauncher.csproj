@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AssemblyName>WOPLauncher</AssemblyName>
-    <Version>0.7.2</Version>
+    <Version>0.7.5</Version>
     <DefineConstants Condition="'$(StationIsolated)'=='true'">$(DefineConstants);STATION_ISOLATED</DefineConstants>
     <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>
     <CrewPage>ui/generated.html</CrewPage>

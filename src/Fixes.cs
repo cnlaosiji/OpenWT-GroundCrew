@@ -249,11 +249,19 @@ sealed class Fixes : IDisposable
             release.Files[2].Length == parts[2].Length && Convert.ToHexStringLower(SHA256.HashData(parts[2])) == release.Files[2].Hash, "已安装补丁与签名记录不符。");
         return WithDetails(release, parts[2]);
     }
-    internal void VerifyHistoricalState()
+    internal void VerifyHistoricalState(string version)
     {
+        if(version is "2.1.2" or "2.1.3"){
+            Require(installed==true && installedRelease!=null &&
+                (installedRelease.Version=="0.1.8" && installedCatalog=="b1137ea69c56b0a4a02864e6ad092233c9c29fa30e051b04c1de1cc90ee30f32" ||
+                 version=="2.1.2" && installedRelease.Version=="0.1.7" && installedCatalog=="99865133c443726f8c9a1f9b185852feb784efecda292f25c8d8382d231f7a23"),
+                "现有陆战 AI 与综合补丁不匹配，请用原配套启动器检查。");
+            return;
+        }
         Require(installed==false || installedRelease!=null &&
             (installedRelease.Version=="0.1.6" && installedCatalog=="4edd183199f9afd606bcd678428397fa049249e800fb8c91c5f6b9792404df1d" ||
-             installedRelease.Version=="0.1.7" && installedCatalog=="99865133c443726f8c9a1f9b185852feb784efecda292f25c8d8382d231f7a23"),
+             installedRelease.Version=="0.1.7" && installedCatalog=="99865133c443726f8c9a1f9b185852feb784efecda292f25c8d8382d231f7a23" ||
+             version=="2.1.1" && installedRelease.Version=="0.1.8" && installedCatalog=="b1137ea69c56b0a4a02864e6ad092233c9c29fa30e051b04c1de1cc90ee30f32"),
             "现有陆战 AI 与综合补丁不匹配，请用原配套启动器检查。");
     }
     FixesTransport.Release? installedRelease;

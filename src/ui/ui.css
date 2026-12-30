@@ -1588,3 +1588,17 @@ dialog .inside .gc-disclaimer p + p { margin-top: .36em; }
   dialog:has(.gc-disclaimer) .inside { padding: 1em 1.25em; }
   dialog .gc-disclaimer { padding: .78em 1em; }
 }
+
+dialog .gc-diagnostics {
+ display:flex; gap:1em; align-items:center; justify-content:space-between; padding:.85em 1em;
+ margin-bottom:1em; background:#152637; border:1px solid #425e76; border-radius:5px;
+}
+.gc-diagnostics strong {color:#f1f6fa;font-size:1.05em}
+.gc-diagnostics .btn {flex:none;border-color:#6291ad;color:#e0f3ff;background:#25435a}
+.gc-diagnostics .btn:hover {background:#315a78}
+dialog [data-diagnostic-result] {display:block; line-height:1.5; margin-top:.3em; color:#b3cada}
+dialog:has(.gc-failure) {max-width:min(550px,90vw)}
+.gc-failure p:first-child {color:#ffcf98;font-weight:600}
+.gc-failure p:last-child {font-size:.94em;color:#b5c8d7;overflow-wrap:anywhere}
+.gc-failure+[data-diagnostic-result] {margin-top:1.2em}
+@media(max-height:720px){dialog .gc-diagnostics{padding:.55em .85em;margin-bottom:.64em}}
