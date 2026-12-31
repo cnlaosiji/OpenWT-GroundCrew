@@ -285,7 +285,7 @@ function drawOpen() {
         : gameSection === 'play' && o.decals
           ? action('贴花管理器', 'owDecals', busyNow)
           : '',
-    update: action('导出基线', 'owExport', busyNow) + action(ic('patch') + '选择升级包', 'owDelta', busyNow),
+    update: action('导出基线', 'owExport', busyNow) + action(ic('patch') + (o.builtInNames ? '选择升级包或修复' : '选择升级包'), 'owDelta', busyNow),
   };
   $('#toolbar').innerHTML =
     '<div class="appname">' +
@@ -455,7 +455,7 @@ function updatePage() {
     row('存档目录', '<span>' + esc(o.profile) + '&#92;Save</span>') +
     '</div><section class="otip"><h3>OpenWT 独立升级包</h3><p>选择原始 ZIP 即可查看更新日志、构建号和本地冲突。支持已核验的 1.0.2 独立包，安装前先备份，安装后可整体恢复。</p>' +
     (o.builtInNames
-      ? '<p>当前构建自带载具名称修复，无需安装旧语言补丁。若此前启用了 wop.fc 1.2.0，请核对新版适配。</p>'
+      ? '<p>已是 1.0.2？选择原始 1.0.1 → 1.0.2 ZIP 检查本体。仅在符合条件时显示单文件修复，确认后才写入。保留原升级的撤销记录。</p>'
       : '<p>升级到 1.0.2 后使用内置名称修复。若使用 wop.fc 1.2.0，请先确认新版兼容性。</p>') +
     (o.standaloneRollback && !o.standalonePending
       ? action('撤销独立升级', 'owRestoreStandalone', locked())

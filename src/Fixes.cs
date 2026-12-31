@@ -9,7 +9,13 @@ sealed class Fixes : IDisposable
     const string ExeDigest = "de32da37a9d3c58a38e2edf9305b9d7b9833961ef522f039addc52b7448eb4a1";
     const string PackageDigest = "3ceb70ecaf319303d3514634179016777a88ab0d96575a8425bdc2d35167eaf3";
     public static bool Supported(OpenWt ctx) => ctx.Manifest.Str("buildId") == Standalone.Target && ctx.Manifest.Str("openwtVersion") == "1.0.2";
-    public sealed class Refusal(string code, string text) : IOException(text) { public string Code { get; } = code; }
+    public sealed class Refusal(string code, string text, string? detail=null) : IOException(detail ?? text)
+    {
+        public string Code { get; } = code;
+        public string ToolMessage { get; } = text;
+        public string? BaselineDetail { get; } = detail;
+    }
+    string? baselineIssue;
     // Created and released on the WPF dispatcher thread. No lock during commit or recovery.
     public sealed class LaunchLease : IDisposable
     {
@@ -22,7 +28,35 @@ sealed class Fixes : IDisposable
         }
         public void Dispose() { if (owner) { owner = false; mutex.ReleaseMutex(); mutex.Dispose(); } }
     }
-    static async Task<JsonObject> Invoke(OpenWt ctx, string op, string? folder = null, string? token = null)
+    // Only read probes can retry. Every success must come from the pinned CLI.
+    static Task<JsonObject> Invoke(OpenWt ctx, string op, string? folder = null, string? token = null)
+    {
+        if (op is not ("status" or "prelaunch") || folder != null || token != null)
+            return InvokeOnce(ctx,op,folder,token);
+        return Task.Run(async () =>
+        {
+            for (var attempt=0;;attempt++)
+            {
+                try { return await InvokeOnce(ctx,op,null,null); }
+                catch (Refusal failure) when (failure.Code is "wrong_build" or "unsafe_path" or "PermissionError" or "FileNotFoundError"
+                    or "NotADirectoryError" or "IsADirectoryError" or "baseline"
+                    || failure.Code.StartsWith("baseline:",StringComparison.Ordinal))
+                {
+                    (string Message,bool Retryable) result;
+                    try { result=PatchBaseline.Inspect(ctx.Root,failure.Code); }
+                    catch (Exception e) when (e is not OutOfMemoryException) { result=("",false); }
+                    if (result.Retryable && attempt<2)
+                    {
+                        await Task.Delay(attempt==0 ? 250 : 600);
+                        continue;
+                    }
+                    if (string.IsNullOrWhiteSpace(result.Message)) throw;
+                    throw new Refusal(failure.Code,failure.ToolMessage,result.Message);
+                }
+            }
+        });
+    }
+    static async Task<JsonObject> InvokeOnce(OpenWt ctx, string op, string? folder, string? token)
     {
         Require(Supported(ctx), "仅适用 OpenWT 1.0.2 指定构建");
         using var stage = new PrivateStage();
@@ -328,6 +362,7 @@ sealed class Fixes : IDisposable
         retry,
         transferFailed,
         reason,
+        baselineIssue,
         source,
         cached,
         checkedAt,
@@ -346,7 +381,7 @@ sealed class Fixes : IDisposable
     public void Dispose() => Invalidate();
     public async Task<bool> Refresh(OpenWt ctx, bool launch = false)
     {
-        installedRelease = null; installed = null; reason = ""; recovery = false; installedVersion = ""; installedSchema = 0; installedTargets = []; installedCatalog = "";
+        installedRelease = null; installed = null; reason = ""; baselineIssue=null; recovery = false; installedVersion = ""; installedSchema = 0; installedTargets = []; installedCatalog = "";
         try
         {
             var report = await Invoke(ctx, launch ? "prelaunch" : "status");
@@ -368,6 +403,7 @@ sealed class Fixes : IDisposable
         catch (Exception ex)
         {
             Invalidate(); installed = null; installedVersion = installedCatalog = ""; installedSchema = 0; installedTargets = []; needsLauncher = ex is FixesTransport.LauncherRequired; recovery = ex is Refusal { Code: "recovery_required" }; reason = ex.Message;
+            if (ex is Refusal { BaselineDetail: not null } f) baselineIssue=f.ToolMessage;
             if (launch) throw;
             return false;
         }

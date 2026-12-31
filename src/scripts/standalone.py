@@ -173,6 +173,154 @@ def fc_status(root):
     return dict(version=version,enabled=active)
 
 
+# GC102-054. This is not an alternate general installer. Never infer a
+# replacement from any package other than the existing pinned standalone ZIP.
+REPAIR_NAMES=frozenset(("client/win64/aces.exe","client/gui.vromfs.bin","backend/maps.py",
+                        "backend/service.py","core/reactive_gui.py",PUBLISHED))
+REPAIR_BLOCKS=(STORE+"/pending.json","work/groundcrew.fixes.v1_0_2/installed.json",
+               "work/groundcrew-wop.fc/installed.json","core/wop_firecontrol.py",
+               "work/groundcrew-hq/txn")
+
+
+def repair_idle(root):
+    check_idle(root)
+    for n in REPAIR_BLOCKS:
+        p=safe(root,n)
+        try:p.lstat()
+        except FileNotFoundError:continue
+        raise ValueError("检测到补丁、配套或未完成的事务，不能进行单文件修复。")
+
+
+def plain_path(path):
+    insist(path.is_absolute() and re.fullmatch("[A-Za-z]:",path.drive)
+           and ".." not in path.parts and path==path.resolve(strict=True),"修复仅支持本机原始路径")
+    for p in (*reversed(path.parents),path):
+        st=p.lstat()
+        insist(not st.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT,"修复路径含链接")
+    return st
+
+
+def repair_identity(root,name,digest):
+    insist(name in REPAIR_NAMES and (digest is None or digest==BASE[name]),"修复文件不在允许范围内")
+    dst=safe(root,name)
+    parent=plain_path(dst.parent)
+    insist(stat.S_ISDIR(parent.st_mode) and parent.st_dev==root.stat().st_dev,"修复目标目录异常")
+    try:st=dst.lstat()
+    except FileNotFoundError:
+        insist(digest is None,"原文件已变化，请重新预览")
+        return [parent.st_dev,parent.st_ino,None]
+    insist(digest is not None and stat.S_ISREG(st.st_mode) and st.st_nlink==1
+           and not st.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT,
+           "修复目标已变化或存在链接，请重新预览")
+    return [parent.st_dev,parent.st_ino,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns]
+
+
+def repair_plan(root,current,changed,verified,retained,missing,free,size):
+    if verified or retained or missing or len(changed)!=1 or free<size:return None
+    name=changed[0]
+    if name not in REPAIR_NAMES or current[name] not in (None,BASE[name]):return None
+    repair_idle(root)
+    return repair_identity(root,name,current[name])
+
+
+def hold(stack,path,directory=False,rename=False):
+    # Use Windows handles to deny writes to verified data and prevent moving
+    # parent directories. Source and destination of the atomic rename must
+    # permit delete sharing. Never follow a final reparse point.
+    import _winapi
+    st=plain_path(path)
+    if directory:insist(stat.S_ISDIR(st.st_mode),"修复目录异常")
+    else:insist(stat.S_ISREG(st.st_mode) and st.st_nlink==1,"修复文件含链接或不是普通文件")
+    h=_winapi.CreateFile(str(path),0 if directory else _winapi.GENERIC_READ,
+                         3 if directory else (5 if rename else 1),0,3,
+                         0x00200000 | (0x02000000 if directory else 0),0)
+    stack.callback(_winapi.CloseHandle,h)
+    insist(os.path.samestat(st,plain_path(path)),"修复路径发生变化")
+
+
+def repair_commit(root,z,ops,tex,before,report,fault):
+    name,=report["changed"]
+    old=before[name]
+    op=ops[name]
+    target=op["to_sha256"]
+    dst=safe(root,name)
+    identity=repair_identity(root,name,old)
+    binding=dict(current=before,cache=[],fc=report["fc"],build=FINAL,folder=str(root),
+                 action="repair",archive=ZIP_SHA,identity=identity,name=name)
+    insist(sha(json.dumps(binding,sort_keys=True).encode())==report["token"],"修复目标身份已变化")
+    backup_dir=STORE+"/repairs/"+uuid.uuid4().hex
+    repair_idle(root)
+    with contextlib.ExitStack() as handles:
+        for p in reversed(dst.parents):
+            if p!=p.parent:hold(handles,p,True)
+        old_handle=handles.enter_context(contextlib.ExitStack())
+        if old is not None:hold(old_handle,dst)
+        # Create and pin one directory at a time. No last/pending pointers,
+        # no cleanup traversal and no reliance on an older backup tree.
+        prefix=""
+        for part in backup_dir.split("/"):
+            prefix=(prefix+"/" if prefix else "")+part
+            p=safe(root,prefix)
+            p.mkdir(exist_ok=prefix!=backup_dir)
+            hold(handles,p,True)
+        stage=safe(root,backup_dir+"/payload.part")
+        progress("核验单文件修复数据",55)
+        total=0
+        with z.open(op["payload"]) as source,zstd.ZstdFile(source,"rb") as stream,stage.open("xb") as f:
+            while chunk:=stream.read(1024*1024):
+                total+=len(chunk)
+                insist(total<=op["to_size"],"修复文件展开长度异常")
+                f.write(chunk)
+            f.flush()
+            os.fsync(f.fileno())
+        hold(handles,stage,rename=True)
+        insist(total==op["to_size"] and file_hash(stage)==target,"单文件修复数据不匹配")
+        if old is not None:
+            progress("备份并核对原文件",66)
+            prefix=backup_dir+"/old"
+            for part in ("",*name.split("/")[:-1]):
+                if part:prefix+="/"+part
+                p=safe(root,prefix)
+                p.mkdir()
+                hold(handles,p,True)
+            backup=safe(root,backup_dir+"/old/"+name)
+            copy_checked(dst,backup,old)
+            hold(handles,backup)
+            insist(file_hash(backup)==old,"旧文件备份不匹配")
+        record=dict(action="repair",build=FINAL,archive=ZIP_SHA,path=name,before=old,after=target)
+        receipt=safe(root,backup_dir+"/intent.json")
+        with receipt.open("xb") as f:
+            f.write(json.dumps(record,sort_keys=True).encode())
+            f.flush()
+            os.fsync(f.fileno())
+        hold(handles,receipt)
+        insist(read_json(receipt)==record,"修复记录核对失败")
+        if fault:fault("staged",0)
+        progress("提交前复核本体与贴花",79)
+        repair_idle(root)
+        for key,(length,h) in tex.items():
+            p=safe(root,cache_name(key))
+            insist(p.stat().st_size==length and file_hash(p)==h,"贴花状态已变化，请重新预览")
+        for n,expected in before.items():
+            if n!=name:insist(file_hash(safe(root,n))==expected,"本体已变化，请重新预览 "+n)
+        insist(fc_status(root)==report["fc"],"模组状态已变化，请重新预览")
+        if fault:fault("before-replace",0)
+        repair_idle(root)
+        insist(file_hash(safe(root,backup_dir+"/payload.part"))==target,"暂存件已变化")
+        insist(file_hash(safe(root,name))==old and repair_identity(root,name,old)==identity,
+               "目标文件已变化，请重新预览")
+        # A missing target must never replace a newly appeared file. On Windows
+        # os.rename fails if it already exists. No multi-file rollback required.
+        old_handle.close()  # Windows cannot replace a destination with an open handle.
+        if old is None:os.rename(stage,dst)
+        else:os.replace(stage,dst)
+        if fault:fault("after-replace",0)
+        insist(file_hash(safe(root,name))==target,"修复后文件已变化，请保留现场并重新核对")
+    progress("单文件修复完成",100)
+    return dict(message="已核验并修复 "+name+"。原升级备份和撤销记录保持不变。",
+                backup=backup_dir,warnings=report["warnings"],repair=True,changed=[name])
+
+
 def preview(root,z,m,ops,tex,verified=None):
     check_idle(root)
     insist(not safe(root,STORE+"/pending.json").exists(),"上次更新未完成，请先恢复")
@@ -200,7 +348,7 @@ def preview(root,z,m,ops,tex,verified=None):
         changed.append(name)
         if old is not None:
             size+=path.stat().st_size
-        if old!=BASE[name]:
+        if old!=BASE[name] and not (build==FINAL and name in REPAIR_NAMES and old is None):
             if name==LANG and old==LANG_OLD:
                 conflicts.append(name+"　旧载具名称修复会由新版内置修复接替")
             elif name==COMPOSER:
@@ -217,8 +365,6 @@ def preview(root,z,m,ops,tex,verified=None):
     if build!=FINAL and (fc["version"] or fc["enabled"] or any(COMPOSER in c for c in conflicts)):
         warnings.append("wop.fc "+str(fc["version"] or "版本未知")+("（已启用）" if fc["enabled"] else "")+
                         " 可能失效。模组和开关原样保留，升级后请使用与 1.0.2 匹配的适配版。")
-    if build==FINAL and changed:
-        blocked.append("当前已是目标构建，但文件不同，禁止重复覆盖后续本地修改。")
     if build!=FINAL and current[LANG]==LANG_NEW:
         warnings.append("本机已经包含新版语言包，将跳过该文件。")
     missing=[]
@@ -234,11 +380,23 @@ def preview(root,z,m,ops,tex,verified=None):
     if free<size:blocked.append("剩余磁盘空间不足。")
     changelog=z.read("更新日志.md").decode("utf-8-sig")
     snap=dict(current=current,cache=missing,fc=fc,build=build,folder=str(root))
+    repair=None
+    if build==FINAL and changed:
+        repair=repair_plan(root,current,changed,verified,retained,missing,free,size)
+        if repair is None:
+            blocked.append("当前已是目标构建，但文件不同，禁止重复覆盖后续本地修改。")
+        else:
+            insist(not blocked and not conflicts,"另有未解决的修复冲突")
+            name=changed[0]
+            warnings.append(("缺失文件，将从已核准的差分 ZIP 补齐 " if current[name] is None
+                            else "检测到 1.0.1 原件，将先备份再修复 ")+name+"。仅修复此文件，原升级撤销记录保持不变。")
+            snap.update(action="repair",archive=ZIP_SHA,identity=repair,name=name)
     token=sha(json.dumps(snap,sort_keys=True).encode())
     report=dict(kind=m["kind"],source=build,declared=m["fromBuildId"],target=FINAL,version=m["openwtVersion"],
                 installedVersion=client["openwtVersion"],changed=changed,decals=len(missing),required=size,free=free,
                 fc=fc,warnings=warnings,conflicts=conflicts,blocked=blocked,log=changelog,hash=ZIP_SHA,token=token,
                 already=not changed and not missing and build==FINAL)
+    if repair is not None:report.update(repair=True,repairMissing=current[name] is None)
     return report,current,set(missing)
 
 
@@ -431,16 +589,27 @@ def run(root,mode,path=None,token=None,fault=None):
     if mode in ("undo","recover"):
         with locked(root):
             return restore(root,mode=="undo")
-    insist(mode in ("preview","install") and path.suffix.lower()==".zip","请选择独立升级 ZIP")
-    with path.open("rb") as file:
+    insist(mode in ("preview","install","repair") and path.suffix.lower()==".zip","请选择独立升级 ZIP")
+    with contextlib.ExitStack() as inputs:
+        if mode=="repair":
+            hold(inputs,root,True)
+            hold(inputs,safe(root,"work"),True)
+            hold(inputs,path)
+            repair_idle(root)
+        file=inputs.enter_context(path.open("rb"))
         z,raw,index,m,ops,tex=inspect_zip(file)
         with z,locked(root):
             snapshot='@SIGNED_TARGETS@'
-            trusted=json.loads(snapshot) if mode=="preview" and snapshot.startswith("{") else None
+            trusted=json.loads(snapshot) if mode in ("preview","repair") and snapshot.startswith("{") else None
             report,before,missing=preview(root,z,m,ops,tex,trusted)
             if mode=="preview":return report
             insist(not report["blocked"] and not report["already"],"无法安装或已经是目标版本")
             insist(report["token"]==token,"本地文件、模组或构建发生变化，请重新预览。")
+            if mode=="repair":
+                insist(report.get("repair") and not trusted and not missing and report["source"]==FINAL,
+                       "本次预览不允许单文件修复")
+                return repair_commit(root,z,ops,tex,before,report,fault)
+            insist(not report.get("repair") and report["source"]!=FINAL,"目标版本不得重复安装，请单独确认修复")
             return commit(root,z,raw,index,m,ops,tex,before,missing,report,fault)
 
 

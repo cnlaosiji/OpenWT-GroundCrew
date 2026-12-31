@@ -197,6 +197,8 @@ sealed partial class LaunchDiagnostics
                 _ => null
             };
         }
+        if(ex is Fixes.Refusal { BaselineDetail: { } detail })
+            first=new("patch-baseline",detail,"处理后请在「游戏版本补丁」刷新本地状态。");
         first??=Known(ex.Message);
         if(Stage==Phase.Pair && (first==null || first.Code is "pair" or "patch")) first=PairFailure(ex);
         if(first==null && Stage==Phase.Patch)first=new("patch-check","综合补丁未通过启动前检查，具体原因尚未确定。","请到「游戏版本补丁」刷新状态，核对安装记录。");

@@ -311,3 +311,10 @@
 .builtin-fire span { color:#b6cbdc; margin-right:auto }
 .builtin-fire .btn { padding:.33em 1.65em; min-height:2em }
 .builtin-fire svg { height:1.2em; width:1.2em; color:#a8c5de }
+
+.fix-baseline {
+  margin-top:.65em;padding:.62em .85em;background:#402d2099;border-left:3px solid #e1a15c;
+  line-height:1.55;color:#ffe3bb;white-space:pre-line;overflow-wrap:anywhere;
+}
+.fix-baseline details { margin-top:.32em; font-size:.91em; color:#c6d1de }
+.fix-baseline summary { color:#efc38d; cursor:pointer }

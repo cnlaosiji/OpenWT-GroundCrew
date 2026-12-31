@@ -12,11 +12,25 @@ static class Standalone
     // stream, never a program directory, module search path or shell command.
     public static async Task<JsonObject> Run(OpenWt ctx, string action, string zip, string token, Action<string, int> report)
     {
-        Require(action is "preview" or "install" or "undo" or "recover", "未知独立包操作");
+        Require(action is "preview" or "install" or "repair" or "undo" or "recover", "未知独立包操作");
         ctx.Available(action == "recover");
         ExistingPair.RequireMutable(ctx);
         Require(!Process.GetProcessesByName("OpenWT贴花管理器").Any(), "请先退出贴花管理器");
-        var verified=action=="preview"?await Fixes.VerifiedOverlay(ctx,true):new Dictionary<string,string>();
+        Require(action!="install" || !Fixes.Supported(ctx),"已是 1.0.2，请重新预览可修复的文件。");
+        var verified=action is "preview" or "repair" ? await Fixes.VerifiedOverlay(ctx,true) : new Dictionary<string,string>();
+        void CheckRepair()
+        {
+            ctx.Available();
+            ExistingPair.RequireMutable(ctx);
+            string receipt=ctx.At("work/"+Station.CumulativeId+"/installed.json");
+            Require(Fixes.Supported(ctx) && verified.Count==0 && !File.Exists(receipt) && !Directory.Exists(receipt)
+                && !Pending(ctx), "已安装补丁或存在待完成任务，不能修复本体。");
+        }
+        if(action=="repair")
+        {
+            Require(Sha(token) && Path.IsPathFullyQualified(zip) && CI.Equals(Path.GetExtension(zip),".zip"),"修复预览已失效，请重新选择原始 ZIP。");
+            CheckRepair();
+        }
         if(action=="undo"&&File.Exists(ctx.At("work/"+Station.CumulativeId+"/installed.json")))throw new IOException("请先回退游戏版本补丁，再撤销本体升级。");
         var start = new ProcessStartInfo(ctx.At("runtime/python/python.exe"))
         {
@@ -47,7 +61,34 @@ static class Standalone
         var stderr = await errors;
         if (result == null) throw new InvalidDataException("独立包检查未返回结果。" + stderr[..Math.Min(stderr.Length, 400)]);
         if (!result.Flag("ok") || worker.ExitCode != 0) throw new IOException(result.Str("error"));
-        return result["result"]!.AsObject();
+        var answer=result["result"]!.AsObject();
+        if(action=="preview" && answer.Flag("repair")) { CheckRepair(); RepairFile(answer); }
+        return answer;
+    }
+    const string ZipHash="49e723ee5bd8902c2d7de08f6237ac2091f9f8dab1f2ca624ca64561e383291d";
+    internal static string RepairFile(JsonObject plan)
+    {
+        const string invalid="修复预览不符合要求，请重新核对本体和原始 ZIP。";
+        Require(plan.Flag("repair") && plan["already"]?.GetValue<bool>()==false &&
+            plan["repairMissing"]?.GetValue<bool>()!=null && plan.Str("source")==Target && plan.Str("target")==Target &&
+            plan.Str("installedVersion")=="1.0.2" && plan.Str("version")=="1.0.2" && plan.Str("hash")==ZipHash &&
+            plan["blocked"] is JsonArray {Count:0} && plan["conflicts"] is JsonArray {Count:0} &&
+            plan["changed"] is JsonArray {Count:1} && plan["decals"]?.GetValue<int>()==0 && Sha(plan.Str("token")),invalid);
+        string name=plan["changed"]![0]!.GetValue<string>();
+        Require(name is "client/win64/aces.exe" or "client/gui.vromfs.bin" or "backend/maps.py" or
+            "backend/service.py" or "core/reactive_gui.py" or "manifests/published.json",invalid);
+        return name;
+    }
+    internal static async Task<bool> ApproveRepair(JsonObject plan,Func<string,string,string[],Task<int>> ask)
+    {
+        string name=RepairFile(plan);
+        bool missing=plan.Flag("repairMissing");
+        string change=missing?"补齐缺失文件":"替换旧版文件";
+        string backup=missing?"原件缺失，将保存缺失记录和修复来源。":"先备份旧文件，再用原始 ZIP 中的 1.0.2 文件替换。";
+        string summary=change+"\n"+name+"\n\n"+backup+"\n备份目录　"+Store+"repairs/\n保留已有的升级备份，存档和模组不变。";
+        if (plan["warnings"] is JsonArray {Count:>1}) summary+="\n\n"+Lines(plan,"warnings");
+        if (await ask("修复 1.0.2 本体文件",summary,["继续确认"])!=0) return false;
+        return await ask("确认修复 1.0.2 本体文件",change+"\n"+name+"\n\n仅修复这一项，保留已有的升级备份。",["确认修复"])==0;
     }
     public static string Lines(JsonObject plan, string name) => string.Join("\n", plan[name]!.AsArray().Select(x => x?.ToString()));
     public static string Notes(JsonObject p, string file)
@@ -81,6 +122,18 @@ sealed partial class Shell
         void Report(string s, int n) => Progress(s, n);
         Progress("正在核对独立升级包");
         var plan = await Standalone.Run(ctx, "preview", file, "-", Report);
+        if (plan.Flag("repair"))
+        {
+            string name=Standalone.RepairFile(plan);
+            if (!await Standalone.ApproveRepair(plan,Ask)) return null;
+            Progress("复核原始 ZIP 和本体，准备修复");
+            var repaired=await Standalone.Run(ctx,"repair",file,plan.Str("token"),Report);
+            Require(repaired.Flag("repair") && repaired["changed"] is JsonArray {Count:1} &&
+                repaired["changed"]![0]?.GetValue<string>()==name &&
+                Regex.IsMatch(repaired.Str("backup"),@"\A\.wop-launcher/standalone/repairs/[a-f0-9]{32}\z"),
+                "未能核对修复结果，请重新打开地勤站检查本地状态。");
+            return await FinishStandalone(repaired);
+        }
         string notes = Standalone.Notes(plan, file);
         bool stop = plan.Flag("already") || plan["blocked"]!.AsArray().Count != 0;
         if (plan.Flag("already")) notes = "当前已安装目标版本，无需重复更新。\n\n" + notes;
@@ -114,9 +167,10 @@ sealed partial class Shell
     {
         // Do not automatically execute newly installed scripts.
         open?.Fixes.Dispose();open = null; state = null; mods.Clear(); updates.Clear(); hints.Clear();
-        await Ask("独立升级 · 操作完成", result.Str("message") + "\n\n备份目录　" + result.Str("backup") +
-          (result["warnings"] == null ? "" : "\n\n" + Standalone.Lines(result, "warnings")) +
-          "\n\n请重新打开启动器后使用新版本。", []);
+        bool repair=result.Flag("repair");
+        await Ask(repair?"1.0.2 本体修复完成":"独立升级 · 操作完成", result.Str("message") + "\n\n备份目录　" + result.Str("backup") +
+          (repair || result["warnings"] == null ? "" : "\n\n" + Standalone.Lines(result, "warnings")) +
+          (repair?"\n\n请重新打开地勤站，在「综合补丁」页点击「刷新本地状态」。":"\n\n请重新打开启动器后使用新版本。"), []);
         writing = false; Close(); return null;
     }
 }

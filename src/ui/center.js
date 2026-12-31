@@ -165,12 +165,16 @@ function fixCard(f) {
     '</span>' +
     action(ic('accel') + routeButton, 'fixRoute', locked() || f.recovery, 'btn patch-boost') +
     '</div>' +
-    (detail ? '<div class="fix-result" role="status">' + esc(detail) + '</div>' : '') +
+    (f.baselineIssue
+      ? '<div class="fix-baseline" role="alert">' + esc(detail) +
+        '<details><summary>查看原始提示</summary>' + esc(f.baselineIssue) + '</details></div>'
+      : detail ? '<div class="fix-result" role="status">' + esc(detail) + '</div>' : '') +
     '<div class="actions">' +
     main +
+    (f.baselineIssue && detail.includes('使用差分 ZIP') ? action('前往差分更新', 'update', false) : '') +
     (f.needsLauncher ? action('地勤站更新', 'crew', false, 'btn patch-boost') : '') +
     (f.checkedAt && !f.recovery ? action('强制刷新', 'fixForce', locked(), 'link') : '') +
-    action('刷新本地状态', 'fixStatus', false, 'link') +
+    action('刷新本地状态', 'fixStatus', false, f.baselineIssue ? 'btn red' : 'link') +
     '</div></article>'
   );
 }

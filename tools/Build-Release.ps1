@@ -19,6 +19,9 @@ if (@(Get-ChildItem "$src/scripts/ai213" -File).Count -ne 10){throw 'unexpected 
 foreach($file in $service.files.psobject.Properties){ Assert-SourceHash ("scripts/ai213/"+$file.Name) $file.Value }
 Assert-SourceHash 'trust/fire.json' '0de6611b3b9c74c4943ca4c95141a3f1b37f1b0c3d838c3b72f44be5519d3283'
 Assert-SourceHash 'trust/fire.json.sig' '39b416bdcc62e8dada964824114aff83639c52dea68c3d8eceee761c5551e572'
+Assert-SourceHash 'scripts/standalone.py' 'a3a88ad3d70ccbf7a46ae014a067644c185c05287d9b86c838a0dca78aca135f'
+Assert-SourceHash 'standalone-base.json' '09c6b142e9c5ef141e1bde92345508dbb11e89d3d9d36350f7fe3185e5ab7685'
+Assert-SourceHash 'PatchBaseline.cs' '8511fb3d0c49addcb3b22a3c4e78e0768efdb4259572962ad296919b8e9ff105'
 Assert-SourceHash 'trust/original-art.sha256.json' '15230d81d4bb70a8164e51bae4efe545cbd87f83a8bd2dd95b25577f45f93d9a'
 Assert-SourceHash 'trusted-fixes/OpenWTFixes.exe' 'de32da37a9d3c58a38e2edf9305b9d7b9833961ef522f039addc52b7448eb4a1'
 Assert-SourceHash 'trust/fixes-bridge016.json' 'b0630ecca3957e59b9db246582d704facaf0110284edf0ea432057ddf0a440a1'
@@ -57,7 +60,7 @@ try{
  & $Dotnet @argList
  if($LASTEXITCODE){throw 'Release build failed'}
  $exe="$build/out/WOPLauncher.exe"
- if((Get-Item $exe).VersionInfo.FileVersion -ne '0.7.8.0'){throw 'Wrong version'}
+ if((Get-Item $exe).VersionInfo.FileVersion -ne '0.7.9.0'){throw 'Wrong version'}
  $page=Get-Content 'ui/generated.html' -Raw
  if($page -match 'data:image/(png|jpeg|avif|webp)|art-local|GC_ART_DIR'){throw 'Unexpected static game art'}
  New-Item -ItemType Directory -Path "$out/notices" |Out-Null
