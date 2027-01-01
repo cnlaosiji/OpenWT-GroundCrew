@@ -77,10 +77,10 @@ function askOpen(d) {
   questionId = d.question;
   pop(
     d.title,
-    '<div class="report">' + esc(d.details) + '</div>',
+    reviewPanel(d),
     d.buttons
       .map((b, i) => btn(esc(b), 'answer:' + i, 'btn ' + (d.buttons.length === 1 ? 'red' : '')))
-      .join('') + btn(d.buttons.length ? '取消' : '关闭', 'answer:-1'),
+      .join('') + btn(d.review?'取消 · Esc':d.buttons.length?'取消':'关闭','answer:-1'),
   );
 }
 function replyOpen(n) {
@@ -214,6 +214,7 @@ function receiveLaunch(next) {
   data.launch = next;
   data.state.running = next.active;
   data.waitingStart = !next.active;
+  clearModDrop();
   const button = $('.startzone .launch');
   if (button) {
     button.classList.toggle('is-active', next.active);
@@ -229,6 +230,7 @@ function receiveLaunch(next) {
   $('footer .led')?.classList.toggle('launching', !next.active);
 }
 function drawOpen() {
+  if(!canShowDrop()||dropZone?.dataset.page!==page)clearModDrop();
   if (!opages[page]) page = 'home';
   const o = data.open,
     s = data.state,
@@ -266,7 +268,7 @@ function drawOpen() {
       action(ic('refresh') + '重新扫描', 'rescan', occupied) +
       action(ic('down') + '安装队列 (' + q.length + ')', 'queue'),
     mods:
-      action(ic('refresh') + '刷新', 'rescan', occupied) + action(ic('plus') + '添加模组', 'owAdd', busyNow),
+      action(ic('refresh') + '刷新', 'rescan', occupied) + action('整理载具 ZIP','owVehicle',busyNow) + action(ic('plus') + '添加模组', 'owAdd', busyNow),
     featured:
       action('返回下载中心', 'center') +
       action(ic('repo') + '作者仓库', 'authors') +
@@ -277,7 +279,7 @@ function drawOpen() {
       action(ic('folder') + '离线目录', 'hubOffline', busyNow || !o.center.bound) +
       action(ic('refresh') + '检查更新', 'hubOnline', busyNow || !o.center.bound, 'btn red'),
     queue:
-      action(ic('folder') + '添加目录', 'owDir', busyNow) + action(ic('plus') + '添加文件', 'owAdd', busyNow),
+      action('整理载具 ZIP','owVehicle',busyNow) + action(ic('folder') + '添加目录', 'owDir', busyNow) + action(ic('plus') + '添加文件', 'owAdd', busyNow),
     station: localButton('刷新存档', 'refresh'),
     gameSettings:
       gameSection === 'hq'
@@ -470,24 +472,25 @@ function queuePage() {
     blocked = locked(),
     ready = q.filter((x) => x.target && !x.error);
   const item = (m, i) =>
-    '<div class="oline"><div><b>' +
+    '<div class="oline"><div style="min-width:0;overflow-wrap:anywhere"><b>' +
     esc(m.name || m.id || '无法识别') +
     '</b><small>' +
     esc(
       [
-        modGroups(m).join(' / '),
+        m.liveKind?'':modGroups(m).join(' / '),
         m.installedVersion ? 'v' + m.installedVersion + ' →' : '',
         m.incomingVersion ? 'v' + m.incomingVersion : '',
-        m.source,
+        m.sightScope ? (m.liveCount>1?'':m.liveFile+' · 1 个瞄具') : m.liveKind ? (m.liveKind==='载具'?'临时副本':'WT Live')+' · '+m.liveFile+' · '+m.liveCount+' 个文件' : m.source,
+        m.sightScope ? "范围："+m.sightScope : m.livePath,
       ]
         .filter(Boolean)
         .join('　'),
     ) +
     '</small><small class="warm">' +
-    esc([m.error, ...(m.warnings || [])].filter(Boolean).join(' · ')) +
+    esc([m.error, ...(m.sightWarnings || []), ...(m.warnings || [])].filter(Boolean).join(' · ')) +
     '</small></div><div class="actions">' +
     action(
-      { upgrade: '升级', reinstall: '重装' }[m.mode] || '安装',
+      m.liveKind ? '安装并启用' : { upgrade: '升级', reinstall: '重装' }[m.mode] || '安装',
       'install:' + i,
       blocked || !!m.error || !m.target,
     ) +
@@ -496,14 +499,14 @@ function queuePage() {
   return (
     '<div class="owpad"><div class="dropZone">' +
     ic('down') +
-    '<b>拖入模组文件或文件夹</b><small>支持 ZIP、7z、RAR 或包含 mod.json 的目录</small></div>' +
+    '<b>可一次拖入多个模组和瞄具</b><small>传统瞄具：BLK 或 ZIP，可多选（不含新版预设）<br>WT Live ZIP：涂装、任务、音效<br>原生模组：ZIP、7z、RAR 或目录</small></div>' +
     q.map(item).join('') +
     '</div><div class="controls"><small>可安装 ' +
     ready.length +
     ' / ' +
     q.length +
     '</small>' +
-    action('全部安装 / 升级', 'install:all', blocked || !ready.length, 'btn red') +
+    action(ready.some(x=>x.liveKind)?'全部安装并启用':'全部安装 / 升级', 'install:all', blocked || !ready.length || ready.length!==q.length, 'btn red') +
     '</div>'
   );
 }
@@ -518,11 +521,14 @@ const groups = [
   '规则',
   '界面',
   '声音',
+  '瞄具',
   '涂装',
   '原生扩展',
   '其他',
 ];
 function modGroups(m) {
+  const resource=/^live_(skin|sight|mission|sound)_[a-f0-9]{20}$/.exec(m.id);
+  if(resource)return [{skin:'涂装',sight:'瞄具',mission:'任务',sound:'声音'}[resource[1]]];
   if (m.tags?.length) return m.tags;
   return [m.category === '补丁' ? '修复补丁' : m.category || '其他'];
 }
@@ -730,6 +736,8 @@ function drawRows() {
                 m.version ? 'v' + m.version : '',
                 m.priority ? '优先级 ' + m.priority : '',
                 m.vehicleCount ? m.vehicleCount + ' 个载具' : '',
+                m.sightScope ? '范围：'+m.sightScope : '',
+                m.enabled && !m.active && m.waitingFor?.length ? '缺少 '+m.waitingFor[0] : '',
                 release ? '可更新' : '',
               ]
                 .filter(Boolean)
@@ -776,7 +784,7 @@ function drawRows() {
       ic('box') +
       '<b>' +
       (category ? '暂无匹配的' + category + '模组' : mods.length ? '没有匹配的模组' : '尚未安装模组') +
-      '</b><small>可在任意页面拖入模组、补丁或升级包</small>' +
+      '</b><small>可拖入瞄具 BLK、资源 ZIP 或模组</small>' +
       btn('查看安装队列', 'queue') +
       '</div>';
   modLists.set(data,saved);
@@ -873,6 +881,7 @@ function handleOpen(k) {
     uninstall: () => post('owUninstall', { id }),
     remove: () => post('owRemove', { id }),
     install: () => post('owInstall', { id }),
+    owVehicle: () => post('owVehicle'),
     owAdd: () => {
       page = 'queue';
       post('owAdd');
@@ -905,16 +914,232 @@ document.addEventListener('input', (e) => {
     drawRows();
   }
 });
+let dropTimer, dropDepth=0, dropZone;
+function canShowDrop(){
+  return (page==='mods'||page==='queue')&&!dropBlockReason();
+}
+function dropBlockReason(){
+  if(choosingRoot)return '正在选择游戏目录，请稍后再拖入';
+  if(!data.open||!data.state)return '请先选择 OpenWT 目录';
+  if(visiting)return '正在刷新模组，请稍后再拖入';
+  if(busy)return '正在处理其他操作，请稍后再拖入';
+  if(dlg.open)return '请先关闭当前弹窗，再拖入文件';
+  if(data.state.recovery)return '请先恢复未完成的操作，再拖入文件';
+  if(locked())return '请先退出游戏，再拖入文件';
+  return '';
+}
+let dropTipTimer,dropTip;
+function clearDropTip(){
+  clearTimeout(dropTipTimer);
+  dropTip?.remove();dropTip=null;
+}
+function dropNotice(message){
+  clearModDrop();
+  const parent=dlg.open?dlg:document.body;
+  if(dropTip?.parentNode===parent&&dropTip.textContent===message)return;
+  clearDropTip();
+  dropTip=document.createElement('div');
+  dropTip.id='drop-feedback';
+  dropTip.setAttribute('role','status');
+  dropTip.textContent=message;
+  parent.append(dropTip);
+  dropTipTimer=setTimeout(clearDropTip,2800);
+}
+function fileDrag(dt){
+  return !!(dt?.files?.length || Array.from(dt?.types||[]).includes('Files') ||
+    Array.from(dt?.items||[]).some(i=>i.kind==='file'));
+}
+function clearModDrop(){
+  clearTimeout(dropTimer); dropDepth=0;
+  dropZone?.remove(); dropZone=null;
+}
+function trackModDrop(e){
+  const dt=e.dataTransfer;
+  if(!fileDrag(dt)){clearModDrop();return}
+  const reason=dropBlockReason();
+  if(reason){dropNotice(reason);return}
+  clearDropTip();
+  if(!canShowDrop()){clearModDrop();return}
+  const count=dt.files?.length||Array.from(dt.items||[]).filter(i=>i.kind==='file').length;
+
+  if(e.type==='dragenter')dropDepth++;
+  if(!dropZone){
+    dropZone=document.createElement('div');
+    dropZone.id='mod-drop-zone';
+    dropZone.dataset.page=page;
+    dropZone.innerHTML='<div><b></b><span>支持多个 ZIP、瞄具 BLK 和模组目录</span><small>先加入队列，确认后安装</small></div>';
+    document.body.append(dropZone);
+  }
+  const title='松开即可添加模组'+(count?' · '+count+' 项':'');
+  if(dropZone.querySelector('b').textContent!==title)dropZone.querySelector('b').textContent=title;
+  clearTimeout(dropTimer);
+  dropTimer=setTimeout(clearModDrop,1400);
+}
+document.addEventListener('dragenter',trackModDrop);
 document.addEventListener('dragover', (e) => {
   e.preventDefault();
-  if (data.open && !busy && !locked()) e.dataTransfer.dropEffect = 'copy';
+  trackModDrop(e);
+  if(e.dataTransfer)e.dataTransfer.dropEffect=fileDrag(e.dataTransfer)&&!dropBlockReason()?'copy':'none';
 });
+document.addEventListener('dragleave',e=>{
+  if(!dropZone)return;
+  dropDepth=Math.max(0,dropDepth-1);
+  if(!dropDepth&&!e.relatedTarget){
+    clearTimeout(dropTimer);
+    dropTimer=setTimeout(clearModDrop,60);
+  }
+});
+window.addEventListener('blur',clearModDrop);
+document.addEventListener('visibilitychange',clearModDrop);
+document.addEventListener('dragend',clearModDrop);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')clearModDrop()},true);
 document.addEventListener('drop', (e) => {
   e.preventDefault();
-  if (!data.open || busy || locked() || dlg.open || !e.dataTransfer.files.length) return;
+  clearModDrop();
+  if(!fileDrag(e.dataTransfer))return;
+  const reason=dropBlockReason();
+  if(reason)return dropNotice(reason);
+  if(!e.dataTransfer.files?.length)return dropNotice('未读取到文件，请使用添加模组');
+  clearDropTip();
   try {
-    bridge.postMessageWithAdditionalObjects({ action: 'owDrop' }, Array.from(e.dataTransfer.files));
+    bridge.postMessageWithAdditionalObjects({action:'owDrop'},Array.from(e.dataTransfer.files));
   } catch {
     show('无法读取拖入文件，请使用对应页面的选择按钮');
   }
 });
+
+function reviewPanel(d) {
+  const r=d.review;
+  const sights=sightConfirmation(d);
+  if (!r) return sights ? '<div class="install-review">'+sights+advanced(d)+'</div>' : askReport(d);
+  const labels={
+    missing_texture_pack:['纹理缺失','部分表面可能缺少贴图或显示异常。'],
+    missing_dynmodel_desc:['模型描述缺失','部分模型可能无法正常显示。'],
+    missing_ui_icon:['图标缺失','界面中可能看不到对应图标。'],
+    missing_localization:['本地化文本缺失','名称可能显示为内部代号。']
+  };
+  const group=(title,n,body)=>'<section><b>'+esc(title)+'</b><strong>'+n+' 条</strong><span>'+esc(body)+'</span></section>';
+  return '<div class="install-review">'+(sights||'<div class="ir-product"><b>'+esc(compactLine(r.names.join('、')))+'</b>'+
+    (r.vehicles?'<span>涉及 '+r.vehicles+' 辆载具</span>':'')+'</div>')+
+    '<div class="ir-head">兼容性提示'+(Object.keys(r.groups).length+(r.other.length?1:0)>1?' · '+r.total+' 条':'')+
+    (r.degraded?'<small>'+'仍可安装，部分效果可能不完整'+'</small>':'')+'</div>'+
+    '<div class="ir-risks">'+Object.entries(labels).map(([code,[title,hint]])=>
+      r.groups[code]?group(title,r.groups[code],hint):'').join('')+
+    (r.other.length?group('其他提示',r.other.length,r.other.slice(0,3).map(x=>technical(x)?'存在未识别的兼容性警告，请展开高级信息核对。':compactLine(x,70)).join('\n')+(r.other.length>3?'\n其余提示请展开高级信息。':'')):'')+'</div>'+
+    (!sights&&r.safetyText?'<div class="ir-important">'+esc(briefLines(r.safetyText,true)||'请在高级信息中核对操作影响。')+'</div>':'')+
+    (!sights&&r.resources?'<div class="ir-resource">'+esc(r.resources.split('\n').slice(0,4).map(l=>compactLine(l)).join('\n'))+'</div>':'')+
+    advanced(d)+'</div>';
+}
+
+function pickSightScope(d){
+  busy=true;
+  questionId=d.question;
+  const count=d.choices.length, mixed=d.hasExplicit&&d.hasMissing,keep=d.hasExplicit&&!d.hasMissing;
+  const groups=d.groups||d.inputs.map(file=>({file,scopes:'待指定',count:1}));
+  const total=groups.reduce((n,g)=>n+g.count,0);
+  pop('选择瞄具适用范围',
+    '<section class="reticle-choice"><div class="sight-summary">'+groups.map(g=>
+      '<div><b>'+esc(g.file)+' · '+g.count+' 个瞄具</b><span>原范围：'+esc(g.scopes)+'</span></div>').join('')+'</div>'+
+    (d.hasMissing?'<small class="warm">请为未知或非陆战车型重新选择范围。</small>':'')+
+    (mixed?'<label class="scope-replace"><input type="checkbox" id="sight-overwrite">覆盖整批范围（含作者已指定的车型）</label><small id="scope-rule">仅为无法识别的范围补选</small>':'')+
+    (keep?'<label><input name="sight-target" type="radio" value="keep" checked>保留作者设置 · 未写车型的默认通用</label>':'')+
+    '<label><input name="sight-target" type="radio" value="all" '+(keep?'':'checked')+'>所有适用的陆战载具</label>'+
+    '<label><input name="sight-target" type="radio" value="one">指定载具</label>'+
+    '<div class="sight-picker" hidden><input type="search" maxlength="96" placeholder="搜索载具名称或 ID" aria-label="搜索载具">'+
+    '<select size="5" aria-label="匹配的陆战载具"></select><small role="status"></small></div>'+
+    '<p class="scope-result" role="status"></p><small>只改变安装范围。原分划的车型筛选、弹种和弹道不变，可能不适用于其他车。</small></section>',
+    btn('加入安装队列','answer:0','btn red')+btn('取消 · Esc','answer:-1'));
+  const view=dlg.querySelector('.reticle-choice'),panel=view.querySelector('.sight-picker'),
+    input=panel.querySelector('input'),options=panel.querySelector('select'),hint=panel.querySelector('small'),
+    override=view.querySelector('#sight-overwrite'),button=dlg.querySelector('[data-action="answer:0"]');
+  const valid=()=>{
+    const mode=view.querySelector('input[type=radio]:checked').value;
+    const replace=keep||!!override?.checked;
+    if(mixed)view.querySelector('#scope-rule').textContent=replace?'整批改为所选范围，包括未写车型的分划':'只改无法识别的项，已有车型不变，未写车型仍通用';
+    const picked=mode==='one'?options.value:'0';
+    button.disabled=!picked;
+    const index=mode==='keep'?count+1:Number(picked)+(replace?count+2:0);
+    button.dataset.action='answer:'+(picked?index:-1);
+    const label=mode==='one'?options.selectedOptions[0]?.textContent:'所有适用的陆战载具';
+    view.querySelector('.scope-result').textContent=mode==='keep'?'保留原范围 · 共 '+total+' 个瞄具':
+      !picked?'请选择一辆载具':(replace?'全部改为 → ':d.hasMissing?'仅无法识别的项 → ':'安装到 → ')+label;
+  };
+  function fill(){
+    const term=input.value.trim().toLowerCase();
+    const list=d.choices.map((v,i)=>({...v,index:i+1})).filter(v=>(v.name+' '+v.id).toLowerCase().includes(term));
+    options.replaceChildren(...list.slice(0,200).map(v=>new Option(v.name===v.id?v.id:v.name+'  ·  '+v.id,String(v.index))));
+    options.selectedIndex=-1;
+    hint.textContent=list.length>200?'显示前 200 项，可输入名称缩小范围':list.length?'':'没有匹配的陆战载具';
+    valid();
+  }
+  view.querySelectorAll('input[type=radio]').forEach(r=>r.onchange=()=>{
+    panel.hidden=r.value!=='one';
+    if(!panel.hidden){fill();input.focus()}else valid();
+  });
+  if(override)override.onchange=valid;
+  input.oninput=fill;options.onchange=valid;valid();
+}
+
+// Read only the final projected destinations in each launcher-generated sight block.
+// Unrecognized formats retain the original confirmation instead of guessed totals.
+function sightConfirmation(d) {
+  if (d.title!=='安装并启用资源') return '';
+  const raw=cleanReport(d.details).replace(/\r\n?/g,'\n');
+  const lines=raw.split('\n'), totals=new Map(), names=new Map(), packages=new Set();
+  const risks=new Set(), others=[];
+  let total=0, account='', filtered=false, changed=false, renamed=false;
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i].trim();
+    if(!line)continue;
+    if(line.startsWith('瞄具范围：')){
+      for(const part of line.slice(5).split('→').pop().split('、')){
+        const label=part.trim().match(/^(.{1,70}) \(([a-z0-9_+-]+)\) × \d+$/i);
+        if(label) names.set(label[2],label[1]);
+      }
+      while(lines[i+1]?.startsWith('提示：')){
+        const note=lines[++i].slice(3);
+        if(note.includes('车型筛选'))filtered=true;
+        else if(note.includes('按选择设置整包')||note.includes('已将无法识别的范围'))changed=true;
+        else if(note.includes('已区分游戏内名称'))renamed=true;
+        else risks.add(compactLine(note));
+      }
+      const entry=lines[++i]?.match(/^瞄具 · .+（(\d+) 个文件）$/);
+      if(!entry||Number(entry[1])<1||Number(entry[1])>1024)return '';
+      let id='';
+      for(let n=0;n<Number(entry[1]);n++){
+        const dest=lines[++i]?.match(/^(游戏内位置：)?client\/UserSights\/([a-z0-9_+-]+)\/mod_(live_sight_[a-f0-9]{20})_[^/]+\.blk$/i);
+        if(!dest||!!dest[1]!==(!n)||id&&id!==dest[3])return '';
+        id=dest[3];
+        totals.set(dest[2],(totals.get(dest[2])||0)+1);
+        total++;
+      }
+      if(packages.has(id))return '';
+      packages.add(id);
+      continue;
+    }
+    if(/^(?:游戏内位置：)?client\/UserSights\//i.test(line))return '';
+    const counts=line.match(/^涉及账号 (\d+) \/ (\d+)，存档引用 (\d+)，挂载文件 (\d+)$/);
+    if(counts){
+      if(+counts[1]||+counts[3]||+counts[4])account=[+counts[1]?'涉及账号 '+counts[1]:'',+counts[3]?'存档引用 '+counts[3]:'',+counts[4]?'挂载文件 '+counts[4]:''].filter(Boolean).join('，');
+      continue;
+    }
+    if(/^(?:涂装|音效|任务|载具) · /.test(line)){others.push(compactLine(line,75));continue}
+    if(/^(?:[a-z]:[\\/]|\\\\)/i.test(line)){others.push(compactLine(line.split(/[\\/]/).pop(),75));continue}
+    if(/^(新增|受影响)　|^游戏内位置：|^下次启动游戏时生效。/.test(line))continue;
+    if(d.review&&line.startsWith('提示　'))continue;
+    risks.add(compactLine(line));
+  }
+  if(!total&&(others.length<2||raw.includes('瞄具范围：')))return '';
+  const heading=total?(others.length?'将安装 '+(packages.size+others.length)+' 个包 · 瞄具部分：':'将安装 ')+packages.size+' 个包，共 '+total+' 个瞄具':'将安装 '+others.length+' 个包';
+  const scope=[...totals].sort((a,b)=>b[1]-a[1]).map(([id,count])=>
+    (id==='all_tanks'?'通用':names.has(id)?names.get(id)+' ('+id+')':id)+' × '+count);
+  if(filtered)risks.add('分划自带的车型限制仍然生效。');
+  else if(changed)risks.add('范围已调整，分划内的车型和弹道设置不变。');
+  if(renamed)risks.add('已自动区分同名分划。');
+  if(account)risks.add(account);
+  const main=scope.slice(0,4).join('　')+(scope.length>4?' 等 '+scope.length+' 个范围':'');
+  return '<div class="ir-product"><b>'+esc(heading)+'</b></div><div class="ir-important">'+esc(main)+'</div>'+
+    (others.length?'<div class="ir-resource">'+(total?'同时安装：':'')+esc(others.slice(0,5).join('、'))+(others.length>5?' 等 '+others.length+' 项，完整清单见高级信息。':'')+'</div>':'')+
+    (risks.size?'<div class="ir-resource">'+esc([...risks].join('\n'))+'</div>':'')+
+    (lines.includes('下次启动游戏时生效。')?'<div class="ir-resource">下次启动游戏时生效。</div>':'');
+}

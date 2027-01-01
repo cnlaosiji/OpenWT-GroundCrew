@@ -7,13 +7,19 @@ static class OwtJson
     public static IEnumerable<JsonObject> Rows(this JsonNode? node, string key) => node?[key] is JsonArray arr ? arr.OfType<JsonObject>() : [];
 }
 
-sealed class OpenWt(Game game, string? testSettings = null)
+sealed partial class OpenWt(Game game, string? testSettings = null)
 {
     public const string ModTool = "backend/mod_manager.py", DeltaTool = "upgrade/delta.py";
     public static readonly string[] Required = ["OpenWT.exe", "manifests/client.json", "client/config.blk", "runtime/python/python.exe", ModTool, DeltaTool];
     public static bool Detect(string path) => !string.IsNullOrEmpty(path) && Required.All(f => File.Exists(Path.Combine(path, f)));
     public static string Diagnostic(string message)
     {
+        if(message.Contains("missing_grp_model",StringComparison.Ordinal))
+        {
+            var names=Regex.Matches(message,@"→\s*([a-zA-Z0-9_./-]+)\s*\(missing_grp_model\)")
+                .Select(m=>m.Groups[1].Value).Distinct().Take(4);
+            return "缺少载具或武器模型，原生预检未通过。请核对游戏资源和模组依赖。\n"+string.Join("、",names)+"\n"+message;
+        }
         var mismatch = Regex.Match(message, @"Unverified mode GUI source ([^\s]+)");
         if (!mismatch.Success) return message;
         return "OpenWT 未通过界面文件校验（" + Path.GetFileName(mismatch.Groups[1].Value)
@@ -115,6 +121,12 @@ sealed class OpenWt(Game game, string? testSettings = null)
             if (doc.Str("id") != m.Str("id")) return;
             m["tags"] = JsonSerializer.SerializeToNode(ModTags.Classify(doc, m));
             m["author"] = doc.Str("author");
+            if(Regex.IsMatch(m.Str("id"),@"^live_sight_[a-f0-9]{20}$") && doc?["assets"]?["sights"] is JsonArray sights)
+            {
+                var scopes=sights.Select(x=>x?.ToString().Split('/')).Where(a=>a?.Length==3 && a[0]=="UserSights")
+                    .GroupBy(a=>a![1],CI).Select(a=>LocalScope(a.Key)+" × "+a.Count());
+                m["sightScope"]=string.Join("、",scopes);
+            }
             if (doc.Str("github") != "") m["repo"] = Feed.Repository(doc.Str("github"));
             if (folder)
             {
@@ -182,6 +194,8 @@ sealed class OpenWt(Game game, string? testSettings = null)
             Require(!string.IsNullOrWhiteSpace(arg) && arg.IndexOfAny(['\r', '\n', '\0']) < 0, "无效的操作参数");
             psi.ArgumentList.Add(arg);
         }
+        if(tool==ModTool && args[0] is "sniff" or "preview" or "apply")
+            Require(psi.FileName.Length+psi.ArgumentList.Sum(x=>x.Length+4)<32000,"这批路径太长，请缩短目录名或分批添加、安装。");
         using var p = Process.Start(psi) ?? throw new IOException("OpenWT 管理进程启动失败");
         var error = p.StandardError.ReadToEndAsync(); string json = await p.StandardOutput.ReadToEndAsync();
         await p.WaitForExitAsync(); var stderr = await error;
@@ -195,6 +209,7 @@ sealed class OpenWt(Game game, string? testSettings = null)
     {
         Require(inputs.Length is > 0 and <= 128, "每次请选择 1 到 128 个来源");
         var paths = inputs.Select(p => CI.Equals(Path.GetFileName(p), "mod.json") ? Path.GetDirectoryName(p)! : p).Distinct(CI).ToArray();
+        Require(paths.Length==inputs.Length,"请勿重复选择同一个模组来源。");
         Require(paths.All(p => Path.IsPathFullyQualified(p) && (Directory.Exists(p) || new[] { ".zip", ".rar", ".7z" }.Contains(Path.GetExtension(p), CI))), "仅支持目录、mod.json、ZIP、7z 和 RAR");
         Require(!paths.Any(p => PairBridge.Protected(Path.GetFileName(p))), "请前往「下载中心 → 社区精选」安装陆战 AI。");
         var res = await Tool(ModTool, ["sniff", .. paths]);
@@ -204,11 +219,24 @@ sealed class OpenWt(Game game, string? testSettings = null)
         if(requireAll){
             var items=res.Rows("items").ToArray();
             Require(items.Length>0,"未找到可导入的模组。");
-            foreach(var item in items)Require(item.Str("id")!=""&&item.Str("error")=="","模组包无效，请检查清单。"+item.Str("error"));
+            Require(items.Length+Queue.Count<=128,"队列最多 128 个模组，请分批安装。");
+            var seen=new Dictionary<string,string>(CI);
+            foreach(var row in Queue)seen[row.Str("id")]=row.Str("liveFile")!=""?row.Str("liveFile"):Path.GetFileName(row.Str("source"));
+            foreach(var item in items){
+                string id=item.Str("id"), file=Path.GetFileName(item.Str("source"));
+                if(id!=""&&seen.TryGetValue(id,out var previous))
+                    throw new InvalidDataException($"模组 {id} 重复：{previous} 和 {file}。请移除其中一项。");
+                Require(id!=""&&item.Str("error")==""&&item.Str("target")!="",file+" 无法添加，请检查清单。"+item.Str("error"));
+                seen.Add(id,file);
+            }
+            foreach(string path in paths)
+                Require(items.Any(i=>CI.Equals(i.Str("source"),path)||Directory.Exists(path)&&i.Str("source").StartsWith(Path.TrimEndingDirectorySeparator(path)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)),
+                    Path.GetFileName(path)+" 未识别出可安装的模组。");
         }
+        var prepared=new List<JsonObject>();
         foreach (var item in res.Rows("items"))
         {
-            if (item.Str("id") != "" && item.Str("error") == "") Queue.RemoveAll(x => x.Str("id") == item.Str("id"));
+
             JsonNode? manifest = null;
             try
             {
@@ -227,6 +255,10 @@ sealed class OpenWt(Game game, string? testSettings = null)
             }
             catch (Exception) {/* Non-standard containers use the original SDK description. */}
             item["tags"] = JsonSerializer.SerializeToNode(ModTags.Classify(manifest, item));
+            prepared.Add(item);
+        }
+        foreach(var item in prepared){
+            if(!requireAll&&item.Str("id")!=""&&item.Str("error")=="")Queue.RemoveAll(x=>x.Str("id")==item.Str("id"));
             Queue.Add(item);
         }
     }
@@ -276,13 +308,33 @@ sealed class OpenWt(Game game, string? testSettings = null)
             {
                 Require(picked.Add(conflict.Str("key")), "冲突尚未解决，请先到冲突管理检查");
                 var choices = conflict.Rows("candidates").ToArray();
-                var selected = await ask("选择生效的模组", conflict.Str("target") + " " + conflict.Str("field"), choices.Select(x => x.Str("modId") + " · " + x.Str("summary")).ToArray());
+                string Label(JsonObject x){
+                    var id=x.Str("modId");
+                    var row=Queue.FirstOrDefault(q=>q.Str("id")==id&&targets.Contains(q.Str("target")));
+                    string source=row==null?id:row.Str("liveFile")!=""?row.Str("liveFile"):Path.GetFileName(row.Str("source"));
+                    return (source==id?id:source+" ("+id+")")+" · "+x.Str("summary");
+                }
+                var selected = await ask("选择生效的模组", conflict.Str("target") + " " + conflict.Str("field"), choices.Select(Label).ToArray());
                 if (selected < 0) return "";
                 args.AddRange(["--choose", conflict.Str("key"), choices[selected].Str("modId")]); continue;
             }
             string token = plan.Str("token"); Require(plan.Flag("ok") && HashToken(token), "预览未通过，未执行操作。");
             string action = op switch { "enable" => "启用", "disable" => "停用", "install" => "安装或升级", _ => "卸载" };
-            if (await ask(action + "模组", Summary(plan) + "\n" + string.Join("\n", targets.Select(t => t.Split('|')[0])), ["确认" + action]) != 0) return "";
+            var resources=await LivePreview(op,targets);
+            var pending=plan.Rows("mods").Where(m=>m.Flag("enabled")&&!m.Flag("active") && m["waitingFor"] is JsonArray { Count: > 0 } &&
+                targets.Any(t=>CI.Equals(op=="install"?t.Split('|')[1]:t,m.Str("id"))))
+                .Select(m=>m.Str("id")+"：缺少 "+string.Join("、",m["waitingFor"]!.AsArray().Select(n=>n?.ToString())))
+                .ToArray();
+            var waitNote=pending.Length==0?"":"依赖未满足，启用后仍需等待资源。\n"+string.Join("\n",pending)+"\n";
+            var title=resources==null?action+"模组":"安装并启用资源";
+            try
+            {
+                if(op=="install") InstallReview=Review(plan,targets,waitNote,resources);
+                if (await ask(title, waitNote + Summary(plan) + "\n" + (resources??string.Join("\n", targets.Select(t => t.Split('|')[0]))),
+                    [resources==null?"确认"+action:"安装并启用"]) != 0) return "";
+            }
+            finally { InstallReview=null; }
+            if(resources!=null)await LivePreview(op,targets);
             var summary = Summary(await Tool(ModTool, ["apply", .. args, "--token", token])); return summary.Length == 0 ? "已提交模组变更" : summary;
         }
     }

@@ -51,7 +51,7 @@ static class Program
             if (Rescue.TryRestore(args.Length)) return 0;
 #endif
             var app = new Application();
-            app.DispatcherUnhandledException += (s, e) => { e.Handled = true; if (probe || smoke) { if (smoke) File.WriteAllText(args[2], e.Exception.ToString()); app.Shutdown(5); return; } MessageBox.Show(e.Exception.Message, "启动器错误"); };
+            app.DispatcherUnhandledException += (s, e) => { e.Handled = true; if (probe || smoke) { if (smoke) File.WriteAllText(args[2], e.Exception.ToString()); app.Shutdown(5); return; } Reports.Native("启动器错误","当前操作被中断，结果尚未确认。请刷新状态后再试。",e.Exception.ToString()); };
 #if STATION_ISOLATED
             string isolated=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","test","fixture"));
             Isolation.Check(isolated);
@@ -63,7 +63,7 @@ static class Program
         catch (Exception ex)
         {
             if (probe) return 5;
-            if (smoke) File.WriteAllText(args[2], ex.ToString()); else MessageBox.Show(ex.Message, "启动器未能启动");
+            if (smoke) File.WriteAllText(args[2], ex.ToString()); else Reports.Native("启动器未能启动","地勤站未能打开。请检查程序目录权限和运行环境。",ex.ToString());
             return 1;
         }
     }
@@ -78,7 +78,7 @@ sealed partial class Shell : Window
     readonly string? smokeResult;
     Settings prefs = new();
     Game? game;
-    bool busy, writing, waitingStart;
+    bool busy, writing, waitingStart, refreshingMods;
     CancellationTokenSource? cts;
     readonly Dictionary<string, Release> updates = new();
     readonly Dictionary<string, string> hints = new();
@@ -100,7 +100,7 @@ sealed partial class Shell : Window
         Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(13, 19, 26));
         Content = web; Loaded += async (_, _) => await Init();
         Closing += (_, evt) => { if (writing) { evt.Cancel = true; return; } cts?.Cancel(); };
-        Closed += (_, _) => { mirror.Reset(); CancelPatchDiscovery(); StopCrew(); open?.Visits.Dispose(); open?.Fixes.Dispose(); prompt?.TrySetResult(-1); web.Dispose(); };
+        Closed += (_, _) => { mirror.Reset(); CancelPatchDiscovery(); StopCrew(); open?.TrimLive(true); open?.Visits.Dispose(); open?.Fixes.Dispose(); prompt?.TrySetResult(-1); web.Dispose(); };
     }
     async Task Init()
     {
@@ -132,15 +132,21 @@ sealed partial class Shell : Window
                 {
                     var command = Parse<Command>(e.WebMessageAsJson);
                     var drop = command.Action == "owDrop" ? e.AdditionalObjects?.Cast<CoreWebView2File>().Select(x => x.Path).ToArray() : null;
+                    var receivedFor=open;
                     // Return from WebView2's event before showing a native modal dialog.
                     await Task.Yield();
+                    if (IsLoaded && command.Action=="owDrop" && receivedFor!=open)
+                    {
+                        Send(new{type="drop-rejected",message="游戏目录已改变，请重新拖入文件"});
+                        return;
+                    }
                     if (IsLoaded) await Handle(command, drop);
                 }
                 catch (Exception ex) { Failure(ex); }
             };
             core.Navigate(Page); if (smokeResult == null && !health) _ = Watch();
         }
-        catch (Exception ex) { if (health) { Application.Current.Shutdown(5); return; } if (smokeResult != null) File.WriteAllText(smokeResult, ex.ToString()); else MessageBox.Show("请检查 Microsoft Edge WebView2 运行环境。\n" + ex.Message); Close(); }
+        catch (Exception ex) { if (health) { Application.Current.Shutdown(5); return; } if (smokeResult != null) File.WriteAllText(smokeResult, ex.ToString()); else Reports.Native("启动器界面无法打开","请修复 Microsoft Edge WebView2 运行环境后重试。",ex.ToString(),this); Close(); }
     }
     void Send(object data)
     {
@@ -155,12 +161,18 @@ sealed partial class Shell : Window
         if (health) { Application.Current.Shutdown(5); return; }
         if (smokeResult != null) { File.WriteAllText(smokeResult, e.ToString()); Close(); return; }
         if (open != null) message = OpenWt.Diagnostic(message);
-        Send(new { type = "error", message, diagnostic=e is LaunchProblem });
+        message=Reports.Clean(message);
+        var raw=Reports.Clean(e.ToString());
+        var details=raw.Contains(message,StringComparison.Ordinal)?raw:message+"\n"+raw;
+        Send(new { type = "error", message, diagnostic=e is LaunchProblem,details,reportId=RegisterReport(details) });
     }
-    void Display(string? message = null)
+    void Display(string? message = null,string? operation=null)
     {
         externalClient = launch == null && open != null && state?.Running == true && OpenLaunch.ClientActive(open.Root);
-        Send(new { type = "state", crew = CrewView(), open = open?.Snapshot(), state, mods, updates, hints,
+        message=message==null?null:Reports.Clean(message);
+        var reportId=message!=null && (message.Length>88 || message.Contains('\n') ||
+            operation is "owInstall" or "owUninstall" or "hubInstall" or "hubPatchInstall" or "fixInstall" or "fixUndo" or "fixRecover" or "owRecover" or "fixOnline" or "fixForce" or "fixOffline" or "fixBuiltin" or "owDelta" or "hubRollback") ? RegisterReport(message):null;
+        Send(new { type = "state", operation, reportId, crew = CrewView(), open = open?.Snapshot(), state, mods, updates, hints,
             prefs.Source, prefs.CheckMods, message, waitingStart = waitingStart || launch is {Active:false}, launch, externalClient });
     }
     internal static IEnumerable<string> StartupRoots(string? saved, string local)
@@ -180,7 +192,7 @@ sealed partial class Shell : Window
         var previous = open;
         open = null; game = null; state = null; mods = []; launch = null;
         waitingStart = false; updates.Clear(); hints.Clear();
-        previous?.Visits.Dispose(); previous?.Fixes.Dispose();
+        previous?.TrimLive(true); previous?.Visits.Dispose(); previous?.Fixes.Dispose();
     }
     async Task InitialScan()
     {
@@ -211,7 +223,7 @@ sealed partial class Shell : Window
         var art=await Task.Run(()=>LocalArt.Load(selected,native));
         Send(new {type="local-art", root=selected, art.Images, art.Missing});
         if (native) { await ScanOpen(game); return; }
-        open?.Visits.Dispose(); open?.Fixes.Dispose();open = null; Title = CrewUpdate.Title + (CrewUpdate.IsBeta ? "  ·  测试版" : "");
+        open?.TrimLive(true); open?.Visits.Dispose(); open?.Fixes.Dispose();open = null; Title = CrewUpdate.Title + (CrewUpdate.IsBeta ? "  ·  测试版" : "");
         state = await Task.Run(game.Inspect);
         mods = [];
         if (state.Ready)
@@ -220,15 +232,25 @@ sealed partial class Shell : Window
             catch (Exception e) { hints["mods"] = e.Message; }
         }
     }
-    bool Confirm(string title, string detail) => MessageBox.Show(this, detail, title, MessageBoxButton.OKCancel, MessageBoxImage.Information, MessageBoxResult.Cancel) == MessageBoxResult.OK;
+    bool Confirm(string title, string detail) => title is "确认安装增强补丁" or "确认安装模组" or "从 GitHub 下载" or "恢复补丁文件"
+        ? Reports.Native(title,string.Join("\n",detail.Split('\n').Where(l=>!l.StartsWith("SHA-256")&&(l.Contains("备份")||l.Contains("替换")||l.Contains("来源")||l.Contains("确认")||l.Contains("目录")||l.Contains("存档")||l==detail.Split('\n')[0]))),detail,this,true)
+        : MessageBox.Show(this, detail, title, MessageBoxButton.OKCancel, MessageBoxImage.Information, MessageBoxResult.Cancel) == MessageBoxResult.OK;
     void Save(Settings s) { Atomic(Prefs, s); prefs = s; }
     async Task Handle(Command c, string[]? drop = null)
     {
         if (health) { if (c.Action == "init") await Probe(); return; }
+        if(c.Action is "report-end" or "report-clipboard"){if(smokeResult==null)ReportCommand(c);return;}
         if (c.Action=="diagnostic-export"){await ExportDiagnostics(c,drop);return;}
+        if (c.Action is "owDrop" or "owAdd" or "owDir" or "owVehicle" &&
+            (busy || writing || phase=="arming") && smokeResult==null)
+        {
+            var reason=refreshingMods?"正在刷新模组":"正在处理其他操作";
+            Send(new{type="drop-rejected",message=reason+(c.Action=="owDrop"?"，请稍后再拖入":"，请稍后再添加")});
+            return;
+        }
         if (phase == "arming") return;
 #if STATION_ISOLATED
-        if(c.Action is "folder" or "start" or "settings" or "owCheck" or "owDelta" or "owDecals" or "owGithubFile" or "owGit" or "fixBuiltin" or "fixForce" or "fixOnline" or "fixOffline" or "fixInstall" or "fixUndo" or "fixRecover" or "hubOnline" or "owExport" or "feedback-open" or "feedback-copy" or "gc-link" or "owDrop" or "owAdd" or "owDir"){
+        if(c.Action is "folder" or "start" or "settings" or "owCheck" or "owDelta" or "owDecals" or "owGithubFile" or "owGit" or "fixBuiltin" or "fixForce" or "fixOnline" or "fixOffline" or "fixInstall" or "fixUndo" or "fixRecover" or "hubOnline" or "owExport" or "feedback-open" or "feedback-copy" or "gc-link" or "owDrop" or "owVehicle" or "owAdd" or "owDir"){
             Send(new{type="error",message="这是离线隔离测试版，不切换目录、不联网、不启动游戏。"});return;
         }
         if(game!=null)Isolation.Check(game.Root);
@@ -297,12 +319,16 @@ sealed partial class Shell : Window
                 if(c.Action is "hubVisit" or "modsVisit")
                 {
                     if (!waitingStart && state is { Running:false, Recovery:false })
-                        await Visit(open,c.Action=="hubVisit");
+                    {
+                        refreshingMods=true;
+                        try { await Visit(open,c.Action=="hubVisit"); }
+                        finally { refreshingMods=false; }
+                    }
                     return;
                 }
                 writing = c.Action is not ("start" or "owGit" or "owGithubFile" or "fixForce" or "fixOnline" or "hubOnline" or "hubOffline" or "hubInstall" or "hubPatchInstall");
                 try { message = await OpenAction(c, drop ?? [], token); } finally { writing = false; }
-                if (IsLoaded) Display(message);
+                if (IsLoaded) Display(message,c.Action);
                 return;
             }
             switch (c.Action)

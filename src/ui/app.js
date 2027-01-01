@@ -14,7 +14,7 @@ function post(action, fields = {}) {
     afterVisit={page,action,fields};return;
   }
   if (!busy || action === 'cancel') {
-    if (action === 'folder') choosingRoot = true;
+    if (action === 'folder') {clearModDrop();choosingRoot = true;}
     bridge.postMessage({ action, ...fields });
   }
 }
@@ -25,6 +25,7 @@ function show(t) {
   timer = setTimeout(() => ($('#toast').hidden = true), 3500);
 }
 function pop(title, html, buttons = '') {
+  clearModDrop();
   dlg.innerHTML =
     '<div class="head"><h3>' +
     esc(title) +
@@ -35,6 +36,7 @@ function pop(title, html, buttons = '') {
     '</div><div class="actions">' +
     (buttons || btn('关闭', 'close')) +
     '</div>';
+  bindReport(dlg);
   if (!dlg.open) dlg.showModal();
 }
 document.addEventListener(
@@ -462,6 +464,11 @@ const commands = {
 document.addEventListener('click', (e) => {
   const k = e.target.closest('[data-action]')?.dataset.action;
   if (!k) return;
+  if(k==='detail-copy'){
+    const box=e.target.closest('.advanced');
+    if(e.isTrusted&&box?.open&&dlg.open)copyDetail(box);
+    return;
+  }
   if (visiting && !Object.hasOwn(opages,k) && k!=='close') {show('正在刷新本地状态，请稍候');return}
   if (k === 'diagnostic-export') {
     const status = dlg.querySelector('[data-diagnostic-result]');
@@ -499,7 +506,14 @@ dlg.oncancel = (e) => {
   }
 };
 bridge.addEventListener('message', ({ data: d }) => {
+  if(d.type==='report-copy-result'){
+    const box=dlg.querySelector('.advanced');
+    if(box?.dataset.rid===d.id && box.querySelector('button').disabled)copyResult(box,d.ok);
+    return;
+  }
+  if(d.type==='drop-rejected'){dropNotice(d.message);return;}
   if(d.type==='visit'){
+    if(d.active&&dropZone)dropNotice('正在刷新模组，请稍后再拖入');
     visiting=d.active;
     document.body.classList.toggle('visiting',visiting);
     if(!visiting){
@@ -566,11 +580,13 @@ bridge.addEventListener('message', ({ data: d }) => {
     if (!data.state) $('#tools').innerHTML = crewTools('settings');
     return;
   }
+  if(d.type==='sight-scope'){pickSightScope(d);return;}
   if (d.type === 'question') {
     askOpen(d);
     return;
   }
   if (d.type === 'busy') {
+    clearModDrop();
     busy = true;
     dlg.innerHTML =
       '<div class="inside">' +
@@ -590,15 +606,11 @@ bridge.addEventListener('message', ({ data: d }) => {
     return;
   }
   if (d.type === 'error') {
-    if (d.diagnostic) {
-      const [title,...lines] = d.message.split('\n');
-      pop(title, '<div class="gc-failure">' + lines.map(line => '<p>' + esc(line) + '</p>').join('') +
-          '</div><small data-diagnostic-result role="status">导出前自动脱敏，仅保存到本地</small>',
-        btn(ic('down') + '导出日志','diagnostic-export','btn red') + btn('反馈问题','report-launcher','btn') + btn('关闭','close','btn'));
-    } else pop('操作提示', esc(d.message), btn('反馈问题', 'report-launcher', 'btn') + btn('关闭', 'close', 'btn'));
+    errorReport(d);
     return;
   }
   if (data.state?.root !== d.state?.root) {
+    clearModDrop();
     selected = '';
     page = d.open ? 'home' : 'patch';
     resetOpen();
@@ -608,6 +620,7 @@ bridge.addEventListener('message', ({ data: d }) => {
   data = d;
   render();
   if (localArt?.missing?.length) show('原图缺失或不匹配 · ' + localArt.missing.length + ' 张');
-  if (d.message) show(d.message);
+  if(d.reportId && d.message && !dlg.open)resultReport(d);
+  else if (d.message) show(cleanReport(d.message));
 });
 post('init');

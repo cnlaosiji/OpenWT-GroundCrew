@@ -64,7 +64,7 @@ let js =
   '\n' +
   read('feedback.js') +
   '\n' +
-  read('app.js');
+  read('reports.js') + '\n' + read('app.js');
 const html = read('ui.html')
   .replace('/*styles*/', () => css)
   .replace('/*script*/', () => js)

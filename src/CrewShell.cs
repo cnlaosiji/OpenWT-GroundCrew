@@ -64,7 +64,7 @@ sealed partial class Shell
         phase,
         received,
         available,
-        description,
+        description, errorId=UpdateReport(description.Length>0?description:installNotice),
         installKey,
         installNotice,
         history
@@ -243,7 +243,7 @@ sealed partial class Shell
                 System.Net.Http.HttpRequestException => "无法连接更新源，请检查网络后重试。",
                 OperationCanceledException => "连接超时，请稍后重试。",
                 UnauthorizedAccessException => "没有更新目录的写入权限。",
-                _ => ex.Message
+                _ => Reports.Clean(ex.Message)
             };
         }
         finally

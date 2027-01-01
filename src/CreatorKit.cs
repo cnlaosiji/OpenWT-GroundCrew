@@ -39,7 +39,7 @@ sealed partial class Shell
             WriteCreatorKit(picker.FileName);
             MessageBox.Show(this,"已导出开发套件。解压后从 README.md 开始。\n\n"+picker.FileName,"导出完成",MessageBoxButton.OK,MessageBoxImage.Information);
         }catch(Exception e)when(e is InvalidDataException or IOException or UnauthorizedAccessException){
-            MessageBox.Show(this,e.Message,"导出未完成",MessageBoxButton.OK,MessageBoxImage.Warning);
+            Reports.Native("导出未完成","请选择新的 ZIP 文件名，确认目标目录可写并有足够空间。",e.ToString(),this);
         }
     }
 }

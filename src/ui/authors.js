@@ -187,7 +187,7 @@ function drawAuthors() {
 function receiveAuthors(d) {
   if (d.linkDone) return;
   if (d.saved) {
-    pop('Mod 已保存', '<div class="report" dir="ltr">' + authorText(d.saved) + '</div>');
+    pop('Mod 已保存',reportBlock('文件已保存到所选目录，尚未安装。',{...d,details:d.saved}));
     return;
   }
   if (d.featured) {

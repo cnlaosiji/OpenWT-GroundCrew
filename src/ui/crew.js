@@ -160,7 +160,7 @@ function crewOpen(resetProxy = false) {
     download = ['loading', 'paused', 'retry', 'ready'].includes(s.phase),
     bytes = (n) => (n / 1048576).toFixed(1) + ' MB',
     mode = {
-      available: [s.runningBeta?'下载稳定版 v'+a.version:'下载更新', 'gc-download'],
+      available: a ? [s.runningBeta?'下载稳定版 v'+esc(a.version):'下载更新', 'gc-download'] : null,
       paused: ['继续下载', 'gc-download'],
       retry: ['重试下载', 'gc-download'],
       loading: ['暂停', 'gc-pause'],
@@ -204,11 +204,12 @@ function crewOpen(resetProxy = false) {
           crewPct(s) +
           '%</small>'
         : '') +
-      (s.installNotice ? '<small class="gc-error" role="alert">' + esc(s.installNotice) + '</small>' : '') +
-      (s.description ? '<small class="gc-error">' + esc(s.description) + '</small>' : '') +
-      (a ? '<div class="gc-notes">' + esc(a.notes || '本次发行未附说明。') + '</div>' : '') +
+      (s.installNotice ? '<small class="gc-error" role="alert">' + esc(compactLine(s.installNotice)) + '</small>' : '') +
+      (s.description ? '<small class="gc-error">'+esc(reportIntro(s.description,true))+'</small>':'')+
+      (s.description||s.installNotice ? advanced({details:s.description||s.installNotice,reportId:s.errorId}):'') +
+      (a ? '<div class="gc-notes">' + esc(cleanReport(a.notes) || '本次发行未附说明。') + '</div>' : '') +
       '</div></div>' +
-      (s.history ? '<small>' + esc(s.history) + '</small>' : '') +
+      (s.history ? '<small>' + esc(compactLine(s.history)) + '</small>' : '') +
       '<small>仅更新启动器。游戏差分与模组请在对应页面管理。</small>' +
       '<small class="gc-repo">cnlaosiji / OpenWT-GroundCrew ' +
       btn('复制项目链接', 'gc-link', 'gc-link') +
@@ -275,6 +276,9 @@ function updateCrew(s) {
     } else if (rejected) {
       box.dataset.key = s.installKey || '';
       installStatus(box, s.installNotice);
+      box.querySelector('.advanced')?.remove();
+      box.insertAdjacentHTML('beforeend',advanced({details:s.installNotice,reportId:s.errorId}));
+      bindReport(box);
     } else if ((s.installKey || '') !== box.dataset.key) {
       installStatus(box, '更新文件已刷新，请返回重新确认。', false, true);
     }

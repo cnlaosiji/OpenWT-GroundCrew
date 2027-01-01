@@ -261,7 +261,7 @@ sealed partial class Shell
                     Require(ReferenceEquals(package.Index, catalog.ResolveDownload(c).Index), "目录已变化，请重试");
                     Progress("正在下载 Mod", -1, true);
                     string saved = await AuthorFeed.Download(package.Index, package.ModId, folder.FolderName, (label, pct) => Progress(label, pct, true), ct);
-                    Send(new { type = "author-state", saved });
+                    saved=Reports.Clean(saved); Send(new { type = "author-state", saved,reportId=RegisterReport(saved) });
                     return;
                 case "author-profile":
                 case "author-open":
@@ -283,6 +283,6 @@ sealed partial class Shell
         catch (Exception) { error = c.Action is "author-open" or "author-profile" ? "无法打开系统浏览器。" : featured ? "精选操作失败，请重试。" : "无法读取或保存订阅，请检查目录与文件。"; }
         object? shelf = null;
         try { shelf = catalog.View(); } catch { error = "无法读取订阅配置，请检查 author-subscriptions.json。"; }
-        Send(new { type = "author-state", featured, shelf, error, notice });
+        Send(new { type = "author-state", featured, shelf,error=error==null?null:Reports.Clean(error), notice });
     }
 }

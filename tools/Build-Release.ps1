@@ -10,6 +10,8 @@ function Assert-SourceHash([string]$Name,[string]$Expected){
  if ((Get-FileHash -LiteralPath (Join-Path $src $Name)).Hash -ne $Expected){throw "Unexpected input $Name"}
 }
 if ((Get-ChildItem "$src/scripts" -Directory -Filter 'ai*' | Where-Object Name -ne 'ai213') -or (Test-Path "$src/trust/versions.json") -or @(Get-ChildItem "$src" -Recurse -File -Filter 'wop.fc*.zip').Count -ne 2){throw 'Unexpected private files'}
+Assert-SourceHash 'scripts/vehicle_compat.py' 'ea2eaa0dcd067a492c0053b9a881ff5bbbb1790b51b4e96c25673aeb5c6dcd99'
+Assert-SourceHash 'scripts/convert.py' '147748ac7be518dd480d22fb4e8c3b1c85c2db8b56f8dd6013c87324dc4d69a2'
 Assert-SourceHash 'trust/trial.json' 'cf92f0f3416a83ef254303124a4317973818161c909b167430b38c66736bf6e8'
 Assert-SourceHash 'trust/trial.json.sig' '1d5ae84db328a1cd78deeeca0aa12300c2f689860ff3f18d611ec5029dc97e14'
 Assert-SourceHash 'trusted-fire/wop.fc.zip' '74cf5b388e58a5cde1ec262d556e5e01f45dff297f88e0b02d9a9759eecf62fb'
@@ -61,8 +63,8 @@ try{
  & $Dotnet @argList
  if($LASTEXITCODE){throw 'Release build failed'}
  $exe="$build/out/WOPLauncher.exe"
- if((Get-Item $exe).VersionInfo.FileVersion -ne '0.7.11.0'){throw 'Wrong version'}
- $expect=if($Beta){'0.7.11-beta'}else{'0.7.11'}
+ if((Get-Item $exe).VersionInfo.FileVersion -ne '0.8.0.0'){throw 'Wrong version'}
+ $expect=if($Beta){'0.8.0-beta'}else{'0.8.0'}
  if((Get-Item $exe).VersionInfo.ProductVersion -ne $expect){throw 'Wrong channel'}
  $page=Get-Content 'ui/generated.html' -Raw
  if($page -match 'data:image/(png|jpeg|avif|webp)|art-local|GC_ART_DIR'){throw 'Unexpected static game art'}

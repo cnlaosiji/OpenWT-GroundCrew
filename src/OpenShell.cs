@@ -12,7 +12,8 @@ sealed partial class Shell
     {
         question = Guid.NewGuid().ToString("N");
         prompt = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        Send(new { type = "question", title, details, buttons, question });
+        details=Reports.Clean(details);
+        Send(new { type = "question", title=Reports.Clean(title), details, buttons=buttons.Select(Reports.Clean).ToArray(), question, review = open?.InstallReview,reportId=RegisterReport(details) });
         try
         {
             int answer = await prompt.Task;
@@ -23,7 +24,7 @@ sealed partial class Shell
     }
     async Task ScanOpen(Game g, bool readSettings = true)
     {
-        if (open == null || !CI.Equals(open.Root, g.Root)) { open?.Visits.Dispose(); open?.Fixes.Dispose(); open = new OpenWt(g, smokeResult == null ? null : smokeResult + ".isolated-prefs"); if(smokeResult==null) open.Visits.Watch(g.Root); }
+        if (open == null || !CI.Equals(open.Root, g.Root)) { open?.TrimLive(true); open?.Visits.Dispose(); open?.Fixes.Dispose(); open = new OpenWt(g, smokeResult == null ? null : smokeResult + ".isolated-prefs"); if(smokeResult==null) open.Visits.Watch(g.Root); }
         if (smokeResult == null && Fixes.Supported(open) && File.Exists(open.At("work/release-263.lock"))) await open.Fixes.Refresh(open);
         Title = CrewUpdate.Title + (CrewUpdate.IsBeta ? "  ·  测试版" : "");
 #if STATION_ISOLATED
@@ -180,6 +181,16 @@ sealed partial class Shell
         if (c.Action.StartsWith("quick-", StringComparison.Ordinal)) return await QuickAction(ctx, c);
         if (c.Action.StartsWith("st-", StringComparison.Ordinal)) return await StationAction(ctx, c);
         if (c.Action.StartsWith("hub", StringComparison.Ordinal)) return await CenterAction(ctx, c, token);
+        if(c.Action=="owVehicle")
+        {
+            ctx.Available();
+            var picker=new OpenFileDialog { Title="整理 OpenWT 载具 ZIP", Filter="本地载具包|*.zip" };
+            if(picker.ShowDialog(this)!=true)return null;
+            Progress("检查载具包结构");
+            var result=await ctx.EnqueueVehicle(picker.FileName,Ask,token);
+            if(result!="已取消")Send(new{type="drop-page",target="queue"});
+            return result;
+        }
         if(c.Action=="owDrop"){
             Require(c.Id==null&&c.Value==null&&!c.On,"拖放参数无效");
             return await DropOpen(ctx,dropped,token);
@@ -194,15 +205,15 @@ sealed partial class Shell
             }
             if (c.Action == "owAdd")
             {
-                var pick = new OpenFileDialog { Title = "添加到安装队列", Multiselect = true, Filter = "模组包或清单|*.zip;*.7z;*.rar;mod.json" };
+                var pick = new OpenFileDialog { Title = "添加到安装队列", Multiselect = true, Filter = "模组、资源或瞄具|*.zip;*.7z;*.rar;*.blk;mod.json|瞄具|*.blk;*.zip" };
                 if (pick.ShowDialog(this) != true) return null; paths = pick.FileNames;
             }
-            if (paths.Any(DropPlan.FireCandidate)) return await DropOpen(ctx, paths, token);
-            Progress("检查模组格式和依赖"); await ctx.Enqueue(paths); return "已读取安装队列";
+            if (paths.Any(DropPlan.FireCandidate) || paths.Any(x=>CI.Equals(Path.GetExtension(x),".zip")||CI.Equals(Path.GetExtension(x),".blk"))) return await DropOpen(ctx, paths, token);
+            Progress("检查模组格式和依赖"); await ctx.Enqueue(paths,true); return "已读取安装队列";
         }
         if (c.Action == "owRemove")
         {
-            ctx.Queue.RemoveAt(int.Parse(key)); return null;
+            ctx.Queue.RemoveAt(int.Parse(key)); ctx.TrimLive(); return null;
         }
         if (c.Action == "owSave")
         {
@@ -260,7 +271,8 @@ sealed partial class Shell
         }
         if (c.Action == "owInstall")
         {
-            var batch = (key == "all" ? ctx.Queue.Where(q => q.Str("error") == "" && q.Str("target") != "").ToArray() : [ctx.Queue[int.Parse(key)]]);
+            var batch = (key == "all" ? ctx.Queue.ToArray() : [ctx.Queue[int.Parse(key)]]);
+            Require(batch.All(q=>q.Str("error")==""&&q.Str("target")!=""),"请先移除无效项，再整批安装。");
             return await ApplyOpen(ctx, "install", batch.Select(x => x.Str("target")).ToArray(), batch);
         }
         if (c.Action == "owRecover")
@@ -276,7 +288,7 @@ sealed partial class Shell
             if (await Ask("恢复中断事务", "使用 OpenWT 原有恢复工具处理上次未完成的模组或差分更新。", ["恢复"]) != 0) return null;
             if (Directory.Exists(ctx.At("work/update-txn"))) await ctx.Tool(OpenWt.DeltaTool, ["recover"]);
             if (Directory.Exists(ctx.At("work/mod-runtime/pending-change"))) await ctx.Tool(OpenWt.ModTool, ["recover"]);
-            open?.Visits.Dispose(); open?.Fixes.Dispose();open = null; await Scan(); return "已完成恢复";
+            open?.TrimLive(true); open?.Visits.Dispose(); open?.Fixes.Dispose();open = null; await Scan(); return "已完成恢复";
         }
         if (c.Action == "owRestoreStandalone")
         {
@@ -355,7 +367,7 @@ sealed partial class Shell
         });
         if (result == "") return null;
         if (batch != null) foreach (var item in batch) ctx.Queue.Remove(item);
-        updates.Clear(); hints.Clear(); await Scan(); return result;
+        ctx.TrimLive(); updates.Clear(); hints.Clear(); await Scan(); return result;
     }
     async Task<string?> DropOpen(OpenWt ctx,string[] paths,CancellationToken token){
         ctx.Available();
@@ -363,7 +375,8 @@ sealed partial class Shell
         var item=await Task.Run(()=>DropPlan.Resolve(paths),token);
         token.ThrowIfCancellationRequested();
         ctx.Available();
-        Send(new{type="drop-page",target=item.Page=="fire"?"center":item.Page});
+        if(item.Page=="ztz")return KnownZtz.Guide;
+        Send(new{type="drop-page",target=item.Page=="fire"?"center":item.Page=="live"?"queue":item.Page});
         switch(item.Page){
             case "fire": return await InstallFire(ctx,item.Fire!,token);
             case "patches":
@@ -379,6 +392,10 @@ sealed partial class Shell
                 await authors.Preview(item.Source,token);
                 Send(new{type="author-state",featured=false,shelf=authors.View()});
                 return "已读取作者离线目录";
+            case "live":
+                Progress("识别 WT Live 资源并进行原生预检");
+                if(!await ctx.EnqueueSights(paths,names=>AskScope(ctx,names),token,item,s=>Progress(s)))return "已取消添加";
+                return "资源已加入队列，确认后安装并启用。";
             case "queue":
                 Progress("检查模组格式和依赖");
                 await ctx.Enqueue(paths,true);
@@ -419,7 +436,7 @@ sealed partial class Shell
             if (await Ask("应用 OpenWT 差分包", Path.GetFileName(target) + "\n" + OpenWt.Summary(plan) + "\n\n差分包可能更新原启动程序。仅安装可信包。" + (ctx.Manifest.Str("openwtVersion") == "1.0.1" ? "如有本地语言修复，请先按维护记录恢复原包。" : "请勿装回旧版语言包。"), ["确认更新"]) != 0) return null;
             Progress("OpenWT 正在安装差分包，请勿关闭");
             var result = await ctx.Tool(OpenWt.DeltaTool, ["apply", target, "--token", plan.Str("token"), .. source]);
-            open?.Visits.Dispose(); open?.Fixes.Dispose();open = null; updates.Clear(); hints.Clear(); await Scan(); return OpenWt.Summary(result);
+            open?.TrimLive(true); open?.Visits.Dispose(); open?.Fixes.Dispose();open = null; updates.Clear(); hints.Clear(); await Scan(); return OpenWt.Summary(result);
         }
     }
 }

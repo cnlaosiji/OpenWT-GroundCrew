@@ -7,12 +7,12 @@
 保持解压后的文件层级和换行。需要 Windows x64、PowerShell 7、.NET 10 SDK、Node.js 和 Microsoft Edge WebView2 Runtime。首次还原依赖需要可用的 NuGet 源或本机缓存。请在解压后的根目录执行。
 
 ```powershell
-pwsh -NoProfile -File ./tools/Build-Release.ps1
+pwsh -NoProfile -File ./tools/Build-Release.ps1 -Beta
 ```
 
-0.7.11 的启动阶段和等待计时由 `src/OpenLaunch.cs` 与界面共同显示。免责声明位于启动器设置中。补丁工具为 0.7.2，内置综合补丁仍为 0.1.1。
+0.8.0 的启动阶段和等待计时由 `src/OpenLaunch.cs` 与界面共同显示。免责声明位于启动器设置中。补丁工具为 0.7.2，内置综合补丁仍为 0.1.1。
 
-主项目位于 `src/`，输出为 `delivery/OpenWTLauncher.exe`。构建使用公开的信任锚，不需要私钥或游戏目录。签名清单由发行者另行提供。自行修改后的程序不会得到发行者签名。
+主项目位于 `src/`，输出为 `beta/OpenWTLauncher.exe`。构建使用公开的信任锚，不需要私钥或游戏目录。签名清单由发行者另行提供。自行修改后的程序不会得到发行者签名。
 
 ## 内嵌组件
 
@@ -49,6 +49,5 @@ if ((Get-FileHash ./fixes-client/out/OpenWTFixes.exe).Hash -ne (Get-FileHash ./s
 
 综合补丁优先读取静态目录，成功验签后保存在本地，30 分钟内可跨进程重启复用。强制刷新只跳过本地结果，GitHub API 限流冷却仍然有效。旧版仓库的 Releases 元数据只在进程内按仓库复用，最多 30 分钟，容量上限 256 项和 24 MiB。相同请求会合并，失败响应不会进入成功缓存。客户端仍须校验具体清单和下载内容。
 
-## 稳定版与静态文件
 
-默认构建输出 0.7.11 稳定版，未启用 GroundBeta。测试版需要单独在干净目录使用 -Beta 构建。公告、资源及测试通道的维护见 [Feeds 工具说明](tools/Feeds/README.md)。仓库 downloads 目录不随源码 ZIP 分发。已签名的游戏资源回退数据内嵌在 src/CrewFeeds.cs。
+请显式使用 -Beta 编译测试版。若使用离线缓存，可通过 -Feed 指向空目录。自行复建只生成测试程序和许可，不能替代 0.7.11 签名备份。

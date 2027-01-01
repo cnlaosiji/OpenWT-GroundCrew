@@ -6,10 +6,11 @@ namespace Wop;
 // an executable or output path. Compound packages stage exactly three blobs.
 sealed record DropPlan(string Page, string Source, byte[][]? Parts = null, FireInstall? Fire = null)
 {
+    internal string[]? Resources {get;init;}
     const string Index = "fixes-catalog.json", Signature = Index + ".sig", Package = Station.CumulativeId + ".zip";
     static readonly string[] Trio = [Index, Signature, Package];
     static readonly string[] Author = ["groundcrew-mods.json", "groundcrew-mods-v2.json", "release.json"];
-    const string Mixed = "请分开拖入不同类型的资源包。";
+    const string Mixed = "补丁、AI、升级包和高清包需单独添加，请与普通模组分开。";
     const string Launcher = "这是启动器本体，请打开「地勤站更新 → 关于与更新」。";
     const string Missing = "补丁文件不全，请一起拖入清单、签名和补丁 ZIP。";
 
@@ -154,6 +155,7 @@ sealed record DropPlan(string Page, string Source, byte[][]? Parts = null, FireI
         if (CI.Equals(leaf, "catalog.json") || CI.Equals(leaf, "catalog.json.sig") || Author.Contains(leaf, CI)) return Inspect(dir);
         var ext = Path.GetExtension(file).ToLowerInvariant();
         if (ext is ".openwt" or ".wop" or ".openwtidx" or ".wopidx") return new("update", file);
+        if(ext==".blk")return new("live",file);
         if (ext is ".7z" or ".rar") return new("queue", file);
         Require(ext == ".zip", "无法识别文件，请拖入补丁、模组或升级包。");
         using var input = File.OpenRead(file);
@@ -167,11 +169,16 @@ sealed record DropPlan(string Page, string Source, byte[][]? Parts = null, FireI
         bool hq = FirstTest.HqName(leaf) || zip.Entries.Any(e => FirstTest.ResourcePath(e.FullName));
         bool ordinary = names.Contains("mod.json");
         Require(new[] { wrapper, patch, standalone, hq, ordinary }.Count(x => x) <= 1, Mixed);
+        if(zip.GetEntry(KnownZtz.Entry)!=null)
+        {
+            _=KnownZtz.Read(input);
+            return new("ztz",file);
+        }
         if (wrapper) return Wrapper(file, zip);
         if (patch) return Local(dir, file, true);
         if (standalone) return new("update", file);
         if (hq) return new("hq", file);
-        Require(ordinary, "未识别 ZIP，请检查包内清单。");
+        if(!ordinary) return new("live",file);
         return new("queue", file);
     }
 
@@ -200,8 +207,23 @@ sealed record DropPlan(string Page, string Source, byte[][]? Parts = null, FireI
             return Local(dir);
         }
         if (paths.Length == 2 && paths.All(p => Trio.Contains(Path.GetFileName(p), CI))) throw new InvalidDataException(Missing);
-        var first = Inspect(paths[0]);
-        if (paths.Length > 1) Require(first.Page == "queue" && paths.Skip(1).All(p => Inspect(p).Page == "queue"), Mixed);
-        return first;
+        DropPlan Classify(string path)
+        {
+            try{return Inspect(path);}
+            catch(Exception e) when(paths.Length>1 && e is InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+                throw new InvalidDataException(Path.GetFileName(path)+"："+(e is InvalidDataException?e.Message:"无法读取，请检查文件或占用。"),e);
+            }
+        }
+        var first = Classify(paths[0]);
+        if(paths.Length==1)return first;
+        var resources=new List<string>();
+        foreach(var path in paths)
+        {
+            var page=path==paths[0]?first.Page:Classify(path).Page;
+            Require(page is "queue" or "live",Mixed);
+            if(page=="live")resources.Add(path);
+        }
+        return resources.Count==0 ? first : new DropPlan("live",paths[0]){Resources=resources.ToArray()};
     }
 }
