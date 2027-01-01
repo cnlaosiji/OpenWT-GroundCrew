@@ -2,9 +2,9 @@
   "schema": 1,
   "product": "OpenWT-GroundCrew",
   "channel": "beta",
-  "version": "0.8.0",
-  "url": "https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/download/beta-v0.8.0/OpenWTLauncher.exe",
-  "size": 4617000,
-  "sha256": "add4807092e8650db2fde27fa74840f0542ec2773cf05f91108ebc9f2c087bbe",
-  "notes": "地勤站 0.8.0 测试版 · R4\n\n• 多选或拖入多个模组、涂装 ZIP 和瞄具 BLK，检查队列后一次确认安装。\n• 传统瞄具未指定车型时默认通用。专车瞄具可以保留原车型或另选范围。\n• 安装提示先显示简要说明，展开「高级信息」可复制详情。\n\n请先退出游戏并备份存档。测试版可能遇到模组兼容问题。可在「地勤站更新」回退到升级前的稳定版。回退仅还原启动器，不撤销游戏、模组或存档变动。"
+  "version": "0.8.1",
+  "url": "https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/download/beta-v0.8.1/OpenWTLauncher.exe",
+  "size": 4629288,
+  "sha256": "d76608a3088424bd1624f8d829cf33a83d5207bbf6b8c40da452a3e76cc2b930",
+  "notes": "地勤站 0.8.1 测试版 · 陆战 AI 卸载修复\n\n用原生启动器删除陆战 AI 2.1.3 后，如果配套文件还在，地勤站可能无法启动游戏或重新安装 AI。\n\n更新后先退出游戏，打开「模组管理」，在「陆战 AI 卸载未完成」提示中点「完成卸载」，核对后确认。原安装记录与备份验证通过时，仅清理该 AI 配套，保留其他模组和设置。需要 AI 时可重新安装。\n\n本次只更新地勤站。请保留原备份，回退启动器不会撤销模组或存档变动。"
 }
