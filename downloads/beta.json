@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "product": "OpenWT-GroundCrew",
+  "channel": "beta",
+  "version": "0.8.0",
+  "url": "https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/download/beta-v0.8.0/OpenWTLauncher.exe",
+  "size": 4617000,
+  "sha256": "add4807092e8650db2fde27fa74840f0542ec2773cf05f91108ebc9f2c087bbe",
+  "notes": "地勤站 0.8.0 测试版 · R4\n\n• 多选或拖入多个模组、涂装 ZIP 和瞄具 BLK，检查队列后一次确认安装。\n• 传统瞄具未指定车型时默认通用。专车瞄具可以保留原车型或另选范围。\n• 安装提示先显示简要说明，展开「高级信息」可复制详情。\n\n请先退出游戏并备份存档。测试版可能遇到模组兼容问题。可在「地勤站更新」回退到升级前的稳定版。回退仅还原启动器，不撤销游戏、模组或存档变动。"
+}
