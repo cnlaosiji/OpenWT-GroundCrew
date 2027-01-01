@@ -377,13 +377,13 @@ def plan(root,folder):
 def tid_dir(root,tid):
     need(isinstance(tid,str) and re.fullmatch('[0-9a-f]{32}',tid),'事务 ID 无效')
     return check_path(root/STORE/tid)
-def backup(root,before,tid):
+def backup(root,before,tid,cleanup=False):
     store=tid_dir(root,tid)
     store.mkdir(parents=True)
     for i,n in enumerate(LIVE):
         if before[n] is not None:atomic(store/str(i),before[n])
-    need(load_backup(root,tid,hashes(before),VERSION)==before,'备份回读失败')
-def load_backup(root,tid,expected,version):
+    need(load_backup(root,tid,hashes(before),VERSION,cleanup)==before,'备份回读失败')
+def load_backup(root,tid,expected,version,cleanup=False):
     store=tid_dir(root,tid)
     order=LIVE if has_roster(version) else OLD_LIVE
     need(set(expected)==set(order),'历史备份成员不匹配')
@@ -391,7 +391,8 @@ def load_backup(root,tid,expected,version):
     for i,n in enumerate(order):
         if saved[n] is not None:assert_file(store/str(i))
     need(hashes(saved)==expected,'备份损坏')
-    classify(expected)
+    if cleanup:cleanup_core(root,saved)
+    else:classify(expected)
     return saved
 NOTICE='groundcrew.hide_model_notice'
 NOTICE_ZIP=NOTICE+'.zip'
@@ -523,10 +524,13 @@ def rollback_overlay(root,mgr,saved,cfg,sources,added,version):
              set(result['loaded'])-{NOTICE}==set(baseline['loaded'])-{NOTICE},'回退会改变其他模组')
         return {**saved,CONFIG:encoded(updated),REG:encoded(result)}
 
-def install_history(root,before):
+def install_history(root,before,*,removed=False):
     # A receipt is portable across a verified bridge transition, never across
     # roots. Versions must strictly decrease through the backup chain.
-    kind=classify(hashes(before))
+    if removed:
+        need(before[PKG] is None and before[RECEIPT],'主包状态异常')
+        kind=classify(strict_object(before[RECEIPT])['installed'])
+    else:kind=classify(hashes(before))
     need(before[RECEIPT] is not None and kind in PAIRED,'缺少配套安装记录')
     version=PAIRED[kind]
     record=json.loads(before[RECEIPT])
@@ -856,6 +860,62 @@ def load_install(root,before):
             if variant=='absent':proof(root,before[RECEIPT],notice_hash(root))
             return rollback_overlay(root,mgr,saved,cfg,sources,variant=='absent',version)
     raise OtherSelection('其他模组或设置已变化，已保留现状')
+def cleanup_core(root,before):
+    need(before[PKG] is None and before[RECEIPT], '仅支持原生管理器已卸载的 2.1.3')
+    record=strict_object(before[RECEIPT])
+    need(encoded(record)==before[RECEIPT] and set(record)-{'modeProof'}=={'root','version','buildId','id','installed','before'}
+         and record['version']==VERSION and record['buildId']==BUILD and same_root(record['root'],root),
+         '安装记录不匹配')
+    need(classify(record['before'])=='clean' and record['before'][RECEIPT] is None and
+         classify(record['installed'])=='paired','只支持从干净基线安装的 2.1.3')
+    assert_file(tid_dir(root,record['id'])/'intent.json')
+    version,saved,installed=install_history(root,before,removed=True)
+    need(version==VERSION and installed==record['installed'] and
+         all(digest(before[n])==installed[n] for n in (COMP,HELP,ROSTER)) and
+         all(re.fullmatch('[a-f0-9]{64}',installed[n]) for n in (REG,CONFIG)), '核心或安装证据不一致')
+    bridge=split_composer(before[COMP])[1]
+    patch=read(root/(FIXSTORE+'installed.json'))
+    need((bridge==16 and patch and strict_object(patch)['version']=='0.1.8') or
+         (not bridge and patch is None),'仅支持原版或已验证的 0.1.8')
+    need(hashes(saved)==record['before'] and saved[HELP] is None and saved[PKG] is None,'原始备份不完整')
+    return saved
+
+def cleanup_plan(root,before):
+    import mod_manager as mgr
+    saved=cleanup_core(root,before)
+    need(not os.path.lexists(root/PKG),'主包仍在')
+    cfg=strict_object(before[CONFIG])
+    need(same_json(cfg,mgr.loader.config(root)) and cfg['apiVersion']==1 and
+         type(cfg['enabled'])==dict and all(type(x)==bool for x in cfg['enabled'].values()) and
+         set(cfg)<={'apiVersion','enabled','loadOrder','conflictResolutions','compatMode','presets'} and
+         OWNER not in cfg['enabled'] and OWNER not in cfg.get('loadOrder',[]),'原生开关或加载顺序仍有 AI 登记')
+    need(all(k.casefold()!=OWNER for k in cfg['enabled']) and
+         all(k.casefold()!=OWNER for k in cfg.get('loadOrder',[])),'存在同名 AI 登记')
+    current=strict_object(before[REG])
+    rid=OWNER+'.script.policy'
+    need(rid in current['missingResources'] and not active(current) and rid not in current['resources']
+         and not current['reverse'].get(rid),'缺少原生卸载证据或仍存在引用')
+    cleaned=previous_view(current,OWNER)
+    sources=mgr.sources_for(root)
+    need(all(n.casefold() not in (MOD,OWNER) for n in sources),'存在同名 AI 文件')
+    doc,rows,_=mgr.preview(root)
+    verify_preview(mgr,doc,rows)
+    need(not any(r.get('id','').casefold()==OWNER or r.get('missing') for r in rows) and
+         not doc['conflicts'] and not active(doc),'模组仍在、存在冲突或其他缺包')
+    need(same_json(doc,cleaned) or same_json(doc,{**cleaned,'missingResources':current['missingResources']}),
+         '原生清单与登记不一致，请先在原生管理器中核实')
+    cold,checks,_=mgr.preview(root,sources=sources,settings=cfg,isolated=True)
+    verify_preview(mgr,cold,checks)
+    need(same_json({**cold,'missingResources':cleaned['missingResources']},cleaned) and
+         not any(k.casefold()==rid or v.get('owner','').casefold()==OWNER for k,v in cleaned['missingResources'].items()),
+         '独立加载结果不符或仍有 AI 资源')
+    validate_options(root)
+    proof=[digest(read(root/'Mod/settings/wop.fc.json')),sorted((n,mgr.digest(p)) for n,p in sources.items())]
+    after={**before,COMP:saved[COMP],HELP:None,ROSTER:saved[ROSTER],REG:encoded(cleaned),RECEIPT:None}
+    need(classify(hashes(after))=='clean','清理目标不匹配')
+    return after,proof
+
+
 def release(root,marker):
     path=root/LOCK
     need(read(path)==marker,'锁已变化，保留现场')
@@ -867,13 +927,19 @@ def recover(root):
     rec=json.loads(marker)
     need(rec.get('owner')=='groundcrew/wop.fc' and same_root(rec.get('root'),root)
          and rec.get('build')==BUILD and rec.get('version') in PAIRED.values()
-         and rec.get('operation') in ('install','rollback'),'非本工具的更新锁')
+         and rec.get('operation') in ('install','rollback','cleanup'),'非本工具的更新锁')
     folder=tid_dir(root,rec['id'])
     need(read(folder/'intent.json')==marker,'恢复记录不匹配')
     need('notice' not in rec or rec['notice']==notice_hash(root),'提示模组已变化，保留恢复现场')
     need({k:rec[k] for k in ['modeProof'] if k in rec}==mode_proof(),'中断时的界面组件不匹配')
     verify_mode(root)
-    old=load_backup(root,rec['id'],rec['before'],rec['version'])
+    cleanup=rec['operation']=='cleanup'
+    old=load_backup(root,rec['id'],rec['before'],rec['version'],cleanup)
+    if cleanup:
+        assert_file(root/LOCK)
+        assert_file(folder/'intent.json')
+        need(encoded(strict_object(marker))==marker,'恢复记录格式异常')
+        need(rec['version']==VERSION and hashes(cleanup_plan(root,old)[0])==rec['after'],'清理事务证据变化')
     if not has_roster(rec['version']):
         need(digest(read(root/ROSTER))==PIN['roster']['before'],'旧事务编队版本冲突')
         old[ROSTER]=read(root/ROSTER)
@@ -894,7 +960,7 @@ def recover(root):
     need(local_files(root)==old,'恢复校验失败')
     release(root,marker)
     return 'restored-before-'+rec['operation']
-def transaction(root,op,before,after,fault=None,notice=None):
+def transaction(root,op,before,after,fault=None,notice=None,proof=None):
     # On Windows an atomic rename publishes a complete flushed marker and
     # fails if another process has already acquired the destination lock.
     # The same marker blocks OpenWT launch and native mod actions after a power loss.
@@ -907,7 +973,7 @@ def transaction(root,op,before,after,fault=None,notice=None):
         record=dict(**mode_proof(),id=tid,version=VERSION,buildId=BUILD,root=str(root),before=hashes(before),
                     installed=hashes({n:after[n] for n in PATHS}))
         after[RECEIPT]=encoded(record)
-    backup(root,before,tid)
+    backup(root,before,tid,op=="cleanup")
     marker=encoded(dict(**mode_proof(),owner='groundcrew/wop.fc',root=str(root),build=BUILD,version=VERSION,id=tid,
                         operation=op,before=hashes(before),after=hashes(after),notice=notice))
     atomic(folder/'intent.json',marker)
@@ -922,6 +988,7 @@ def transaction(root,op,before,after,fault=None,notice=None):
         verify_mode(root)
         need(local_files(root)==before,'上锁后文件变化')
         protected(root)
+        if op=='cleanup':need(cleanup_plan(root,before)==(after,proof),'模组状态变化')
         for n in LIVE:
             if after[n]==before[n]:continue
             need(read(root/n)==before[n],'写入时文件变化 '+n)
@@ -939,6 +1006,8 @@ def transaction(root,op,before,after,fault=None,notice=None):
         else:
             import mod_manager as mgr
             if after[REG] is not None:check_current(root,mgr,after)
+        if op=='cleanup':
+            need(cleanup_plan(root,before)==(after,proof),'清理期间其他模组或设置发生变化')
         need(notice_hash(root)==notice,'提示模组在提交期间发生变化')
         release(root,marker)
     except BaseException:
@@ -958,7 +1027,12 @@ def action(root,folder,op,token=None,fault=None):
             return dict(result=recover(root))
         need(not os.path.lexists(root/LOCK),'更新进行中或配套事务待恢复')
         notice=notice_hash(root)
-        if op in ('preview-rollback','rollback'):
+        proof=[]
+        if op in ('preview-cleanup','cleanup'):
+            before=local_files(root)
+            after,proof=cleanup_plan(root,before)
+            kind,opName,enabled='clean','cleanup',False
+        elif op in ('preview-rollback','rollback'):
             before=local_files(root)
             after=load_install(root,before)
             import mod_manager as mgr
@@ -971,7 +1045,7 @@ def action(root,folder,op,token=None,fault=None):
             before,after,kind,enabled=plan(root,folder)
             opName='install'
         need(notice_hash(root)==notice,'提示包已变化')
-        plan_id=sha(encoded([opName,str(root),PIN,hashes(before),hashes(after),notice,mode_proof(),protected(root)]))
+        plan_id=sha(encoded([opName,str(root),PIN,hashes(before),hashes(after),notice,mode_proof(),protected(root)]+proof))
         report=dict(operation=opName,buildId=BUILD,version=VERSION,baseline=kind,
                     installed=bool(after[PKG]),paired=opName=='install' or kind in PAIRED,
                     canRollback=opName=='install' or kind in PAIRED,
@@ -980,7 +1054,7 @@ def action(root,folder,op,token=None,fault=None):
         need(token==plan_id,'预检过期，请重新预检')
         if before==after:return dict(report,result='unchanged')
         host(root)
-        report['backup']=STORE+'/'+transaction(root,opName,before,after,fault,notice)
+        report['backup']=STORE+'/'+transaction(root,opName,before,after,fault,notice,proof)
         report['result']='applied'
         return report
 class PairError(ValueError):
@@ -1321,7 +1395,7 @@ def main():
     import contextlib
     try:
         cli=Parser(allow_abbrev=False)
-        cli.add_argument('action',choices=['status','prelaunch','preflight','install','preview-rollback','rollback','recover'])
+        cli.add_argument('action',choices=['status','prelaunch','preflight','install','preview-rollback','rollback','recover','preview-cleanup','cleanup'])
         cli.add_argument('--root',type=Path,required=True)
         cli.add_argument('--packages',type=Path,default=HERE.parent/'delivery')
         cli.add_argument('--token')
@@ -1339,7 +1413,7 @@ def main():
                 result=fields()
                 result.update(version=VERSION,buildId=BUILD,state=args.action,enabled=None,
                               paired=None,installed=None,message={'preflight':'配套预检通过。','install':'配套安装完成。',
-                              'preview-rollback':'回退预检通过。','rollback':'已回退到安装前状态。','recover':'恢复检查完成。'}[args.action])
+                              'preview-rollback':'回退预检通过。','rollback':'已回退到安装前状态。','recover':'恢复检查完成。','preview-cleanup':'已核实原生卸载记录，可恢复 AI 核心文件并移除残留登记，保留其他模组及设置。','cleanup':'已完成陆战 AI 卸载。'}[args.action])
                 result.update(operation)
     except Exception as e:
         earlier=locals().get('result',{})

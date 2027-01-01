@@ -569,3 +569,8 @@ dialog:has(.reticle-choice)>.actions{flex:none}
   border:1px solid #ad8554;border-radius:6px;box-shadow:0 5px 20px #0008;
 }
 dialog #drop-feedback {bottom:auto;top:10px;font-size:14px}
+
+.cleanup-ai{display:flex;align-items:center;gap:.6em;justify-content:space-between;background:#302625;border:1px solid #83553b;border-left:3px solid #f7b45b;border-radius:5px;padding:.55em .8em;margin-bottom:.5em;flex:none}
+.cleanup-ai b{color:#ffca86}
+.cleanup-ai small{display:block;color:#e6e1dc;margin-top:.22em}
+.cleanup-ai .btn{flex:none;padding:.38em .85em}

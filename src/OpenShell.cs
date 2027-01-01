@@ -134,6 +134,12 @@ sealed partial class Shell
     async Task<string?> OpenAction(Command c, string[] dropped, CancellationToken token)
     {
         var ctx = open!;
+        if(c.Action=="owCleanupAi")
+        {
+            Require(c.Id==null && c.Value==null && !c.On,"无效的卸载请求。");
+            return await FinishAiRemoval(ctx,token,true)??"状态已变化，请刷新模组后重试。";
+        }
+        if(c.Action is "owCheck" or "start" && await FinishAiRemoval(ctx,token,false) is string handled)return handled;
         if(c.Action is "owCheck" or "start")ctx.Begin(c.Action=="start"?LaunchDiagnostics.Mode.Start:LaunchDiagnostics.Mode.Manual);
         var key = c.Id ?? ""; var value = c.Value ?? "";
         if (c.Action.StartsWith("fix", StringComparison.Ordinal))

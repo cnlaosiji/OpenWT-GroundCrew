@@ -115,6 +115,7 @@ sealed partial class Shell
     {
         ctx.Available();
         Require(!waitingStart && !ctx.Hq.Pending(ctx), "请先完成当前任务。");
+        if(await FinishAiRemoval(ctx,token,false) is string handled)return handled;
         request.Guard(ctx);
         writing = false;
         try

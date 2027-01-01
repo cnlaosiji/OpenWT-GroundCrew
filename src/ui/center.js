@@ -524,6 +524,7 @@ function centerPage() {
   );
 }
 function builtinAi(h) {
+  if(data.open.aiCleanup)return cleanupAiCard();
   if (data.open.buildId !== '2.63.0.32-9501ac2dfa2269b3') return '';
   const row = h.rows.find(r => r.id === 'wop.fc' && r.installed);
   const version = row?.version || h.pair?.version || '';

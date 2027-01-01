@@ -70,6 +70,7 @@ sealed partial class OpenWt(Game game, string? testSettings = null)
         center = Center.View(this),
         fixes = Fixes.View(this),
         pairRecovery = PairBridge.Recovery(this),
+        aiCleanup = CleanupAvailable,
         standaloneRollback = Standalone.CanRestore(this),
         standalonePending = Standalone.Pending(this),
         builtInNames = Manifest.Str("buildId") == Standalone.Target,
@@ -82,6 +83,7 @@ sealed partial class OpenWt(Game game, string? testSettings = null)
     public async Task Refresh()
     {
         Notice = null;
+        CleanupAvailable=false;
         if (OfficialBusy || Blocked) return;
         Manifest = ReadManifest(game); Settings = new OpenOptions(game, testSettings);
         try
@@ -97,6 +99,7 @@ sealed partial class OpenWt(Game game, string? testSettings = null)
         try
         {
             var stamp=Visits.Generation;
+            await ProbeCleanup();
             Library = await Tool(ModTool, ["library"]);
             if (ExistingPair.Present(this) && !TrialAi.Current(this)) Notice = ExistingPair.Message;
             if (Library.Str("summary").Contains("Unverified mode GUI source")) Notice = Diagnostic(Library.Str("summary"));

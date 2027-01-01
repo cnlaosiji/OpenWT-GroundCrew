@@ -80,6 +80,8 @@ function askReport(d){
   const title=d.title, raw=cleanReport(d.details), options=d.buttons.length;
   if(options && raw.length<110 && !technical(raw) && /[一-龥]/.test(raw) && !/预览|回退|安装|启用|下载|恢复|替换|冲突|升级|卸载|撤销|更新|整理|修复|生效/.test(title))
     return '<div class="report">'+esc(raw)+'</div>';
+  if(title==='完成卸载 · 陆战 AI'||title==='陆战 AI 卸载未完成')
+    return reportBlock(raw.split('\n').slice(0,2).join('\n'),d);
   const info=briefLines(raw,true);
   let intro;
   if(title==='环境检查通过')intro='本次环境检查已通过，可以返回首页启动游戏。\n'+briefLines(raw);

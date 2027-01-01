@@ -26,7 +26,7 @@ static class PairBridge
 
     public static async Task<JsonObject> Run(OpenWt ctx, string op, string? packages = null, string? token = null, Offer? trialOffer = null, LaunchDiagnostics? diagnostic = null)
     {
-        Require(op is "status" or "prelaunch" or "preflight" or "install" or "preview-rollback" or "rollback" or "recover", "无效的配套操作");
+        Require(op is "status" or "prelaunch" or "preflight" or "install" or "preview-rollback" or "rollback" or "recover" or "preview-cleanup" or "cleanup", "无效的配套操作");
         if (op == "recover") Require(Recovery(ctx), "未发现属于本程序的火控事务");
         ctx.Available(op == "recover");
         var installing = op is "preflight" or "install";
@@ -34,6 +34,11 @@ static class PairBridge
             ? Parse<JsonObject>(TextFile(ctx.At("work/release-263.lock"),8192)).Str("version") is TrialAi.Version or "2.1.1" or "2.1.2"
             : TrialAi.Current(ctx);
         Require(trialOffer==null || installing && TrialAi.Supports(trialOffer),"测试版安装参数无效。");
+        var cleanup=op is "preview-cleanup" or "cleanup";
+        if(cleanup){
+            Require(trial && packages==null && (op=="cleanup"?token!=null:token==null),"无效的配套清理请求。");
+            ExistingPair.RequireCleanupIdentity(ctx);
+        }
         if (trial)
         {
             if(diagnostic!=null) diagnostic.Part=LaunchDiagnostics.PairPart.Patch;
@@ -44,6 +49,7 @@ static class PairBridge
                 foreach (var a in trialOffer!.Assets()) SignedIndex.VerifyFile(Inside(packages!,a.File),a);
                 if (ExistingPair.Present(ctx)) Require(TrialAi.Prior(ExistingPair.Validate(ctx).Str("version")),ExistingPair.Message);
             }
+            else if(cleanup) ExistingPair.RequireCleanupIdentity(ctx);
             else if (op!="recover")
             {
                 if(diagnostic!=null) diagnostic.Part=LaunchDiagnostics.PairPart.Identity;
@@ -97,6 +103,11 @@ static class PairBridge
             var result = Parse<JsonObject>(output);
             diagnostic?.ServiceResult(result);
             if (op != "status") Require(process.ExitCode == 0 && result.Flag("ok"), result.Str("error") + " " + result.Str("message"));
+            if(cleanup){
+                Require(result.Str("state")==op && (op=="preview-cleanup"?Sha(result.Str("token")):result.Str("result")=="applied"),
+                    "未能核对陆战 AI 卸载结果，请刷新后检查。");
+                return result;
+            }
             if (trial && result.Flag("ok") && op!="recover")
             {
                 string expected = op is "status" or "prelaunch" ? ExistingPair.Validate(ctx).Str("version") : TrialAi.Version;

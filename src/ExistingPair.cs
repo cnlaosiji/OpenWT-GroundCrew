@@ -39,7 +39,18 @@ static class ExistingPair
         return roster!="b9d079e59752c10e8d2f8d0754f5cbb53d588a2f3bef5c0cab5b03f42edd2967" && Known.Values.Any(x=>x.Lineup==roster);
     }
     internal static void RequireMutable(OpenWt ctx) => Require(!Present(ctx), Message);
-    internal static JsonObject Validate(OpenWt ctx)
+    internal static bool MissingTrial(OpenWt ctx)
+    {
+        if(!Fixes.Supported(ctx)||!File.Exists(ctx.At(Receipt))||File.Exists(ctx.At(Mod)))return false;
+        Plain(ctx.At("Mod"));
+        try { _=File.GetAttributes(ctx.At(Mod)); return false; }
+        catch(FileNotFoundException) { return Record(ctx,Receipt).Str("version")==TrialAi.Version; }
+    }
+    internal static void RequireCleanupIdentity(OpenWt ctx)
+    {
+        Require(MissingTrial(ctx)&&Identity(ctx,true)==TrialAi.Version,Invalid);
+    }
+    static string Identity(OpenWt ctx,bool cleanup)
     {
         ctx.Available();
         var rec=Record(ctx,Receipt);
@@ -56,11 +67,19 @@ static class ExistingPair
         {
             Require(Fingerprint(ctx,path)==hash && (!tracked || (rec["installed"].Str(path)==hash && after.Str(path)==hash)),Invalid);
         }
-        Pin(Mod,pins.Mod);Pin(Helper,pins.Helper);Pin(Lineup,pins.Lineup,ver!="2.0.1");
+        if(cleanup)
+            Require(ver==TrialAi.Version && rec["installed"].Str(Mod)==pins.Mod && after.Str(Mod)==pins.Mod && MissingTrial(ctx),Invalid);
+        else Pin(Mod,pins.Mod);
+        Pin(Helper,pins.Helper);Pin(Lineup,pins.Lineup,ver!="2.0.1");
         Pin(OpenWt.ModTool,"b47470be3ee67bcfca2c9ba265682f9bdcc9c0e4c42b2d59dad14810c22d6ec2",false);
         Pin("runtime/python/python.exe","3adbbf2af609e206e3ca18cd55fc7c4b52f5c8bb8218dd99fd5a9e50d7a193cd",false);
         static bool Paired(string? h)=>h is "a451e0dda1d6225e5c550f8f7ef98f7466305c060be04b7f841b02788588917d" or "ffecb6d013d3a6536edd7f011a837b6134d03e7d27e30759b02b6d5dc3fe1aba" or "a2ed6664c869732c5a38049078db9c6e8d1b28b996c69723e94bfb1fc872572d" or "87aab97811d7b0cf09c50271fdebbf65733b2a88c978af75cdea25ae185ee763";
         Require(Paired(Fingerprint(ctx,Composer)) && Paired(after.Str(Composer)) && after.Str(Composer)==rec["installed"].Str(Composer),Invalid);
+        return ver;
+    }
+    internal static JsonObject Validate(OpenWt ctx)
+    {
+        var ver=Identity(ctx,false);
         var registry=Parse<JsonObject>(TextFile(ctx.At("work/mod-runtime/registry.json"),16<<20));
         bool active=registry["loaded"]!.AsArray().Any(x=>x?.ToString()==SignedIndex.Fire);
         var row=registry.Rows("report").Single(x=>x.Str("id")==SignedIndex.Fire);

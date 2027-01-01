@@ -575,6 +575,10 @@ function bulk(on) {
     .join(',');
   post('owAll', { id, on });
 }
+function cleanupAiCard(){
+  return '<div class="cleanup-ai"><div><b>陆战 AI 卸载未完成</b><small>AI 模组包已被移除，地勤站还留有配套文件。</small></div>'+
+    action('完成卸载','owCleanupAi',locked(),'btn red')+'</div>';
+}
 function openMods() {
   const l = data.open.library,
     block = locked() || nativeMods().some((x) => x.readOnly);
@@ -655,7 +659,7 @@ function openMods() {
       '</div>';
   }
   return (
-    patchShelf() +
+    (data.open.aiCleanup ? cleanupAiCard() : patchShelf()) +
     top +
     panel +
     '<div class="ofoot"><span>' +
@@ -881,6 +885,7 @@ function handleOpen(k) {
     uninstall: () => post('owUninstall', { id }),
     remove: () => post('owRemove', { id }),
     install: () => post('owInstall', { id }),
+    owCleanupAi: () => post('owCleanupAi'),
     owVehicle: () => post('owVehicle'),
     owAdd: () => {
       page = 'queue';

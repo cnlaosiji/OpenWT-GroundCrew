@@ -8,6 +8,8 @@ sealed partial class Shell
         var hub = ctx.Center;
         ctx.Available();
         void Report(string s, int n) => Progress(s, n, !writing);
+        if ((c.Action=="hubBuiltinAi" || c.Action=="hubInstall" && c.Value==SignedIndex.Fire) &&
+            await FinishAiRemoval(ctx,token,false) is string handled)return handled;
         if (c.Action=="hubBuiltinAi")
         {
             Require(c.Value==null && c.Id==null && !waitingStart && ctx.Manifest.Str("buildId")==Standalone.Target,"当前无法切换陆战 AI。");
