@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
-param([string]$Output=(Join-Path $PSScriptRoot '../delivery'),[string]$Dotnet='dotnet',[string]$Feed='')
+param([string]$Output=(Join-Path $PSScriptRoot '../delivery'),[string]$Dotnet='dotnet',[string]$Feed='',[switch]$Beta)
+if ($Beta -and !$PSBoundParameters.ContainsKey('Output')) {$Output=Join-Path $PSScriptRoot '../beta'}
 $ErrorActionPreference='Stop'
 $src=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../src')).Path
 $out=[IO.Path]::GetFullPath($Output)
@@ -32,7 +33,7 @@ Assert-SourceHash 'Shell.TitleBar.cs' '8badc1bb9e4b5106c47d1f42892b37c95ed928fdb
 Assert-SourceHash 'trusted-fixes/builtin/fixes-catalog.json' 'afb2c06143320cf0a67f63fb1ae316f30ca4acf16859620c655e05f0345fbd6e'
 Assert-SourceHash 'trusted-fixes/builtin/fixes-catalog.json.sig' 'ce5e1ca64f3b6519d1c99dfac741b24039dc6b504dbfecca9706af2789ca827c'
 Assert-SourceHash 'trusted-fixes/builtin/groundcrew.fixes.v1_0_2.zip' '3ceb70ecaf319303d3514634179016777a88ab0d96575a8425bdc2d35167eaf3'
-Assert-SourceHash 'CreatorKit.zip' '06df0a5361af9a0a5990d84367fd61078f6714c810384f7471d04f3ca7b3787b'
+Assert-SourceHash 'CreatorKit.zip' '6b082e63e24a373fed14347e58e71b68510d005d102843af223cbfb6e52b3b4f'
 if(Test-Path "$src/trusted-hq/hq01.json"){throw 'Unexpected HQ01 index'}
 $build=Join-Path (Split-Path -Parent $out) ('.build-'+(Split-Path -Leaf $out))
 if(Test-Path $build){throw "Build directory already exists: $build"}
@@ -47,7 +48,7 @@ foreach($n in 'GC_LOCAL_ART','GC_ART_DIR','GC_LOCAL_HTML','LabKey','CustomAfterM
 }
 $targets='<Project><Target Name="LogBundle" BeforeTargets="GenerateSingleFileBundle"><WriteLinesToFile File="../bundle-inputs.txt" Lines="@(_FilesToBundle->&apos;%(RelativePath)|%(FullPath)&apos;)" Overwrite="true"/></Target></Project>'
 Set-Content "$build/src/Directory.Build.targets" $targets -Encoding utf8NoBOM
-$argList=@('publish','WopLauncher.csproj','-c','Release','-r','win-x64','--self-contained','false',
+$argList=@('publish','WopLauncher.csproj',"-p:GroundBeta=$($Beta.IsPresent.ToString().ToLowerInvariant())",'-c','Release','-r','win-x64','--self-contained','false',
  '-p:PublishSingleFile=true','-p:EnableCompressionInSingleFile=false','-p:IncludeNativeLibrariesForSelfExtract=true',
  '-p:StationIsolated=false','-p:GroundCrewLab=false','-p:CatalogLab=false','-p:UseLocalArt=false',
  '-p:RestoreLockedMode=true','-p:NuGetAudit=false','-p:GroundCrewPublicKey=trust/launcher.pem',
@@ -60,7 +61,9 @@ try{
  & $Dotnet @argList
  if($LASTEXITCODE){throw 'Release build failed'}
  $exe="$build/out/WOPLauncher.exe"
- if((Get-Item $exe).VersionInfo.FileVersion -ne '0.7.9.0'){throw 'Wrong version'}
+ if((Get-Item $exe).VersionInfo.FileVersion -ne '0.7.10.0'){throw 'Wrong version'}
+ $expect=if($Beta){'0.7.10-beta'}else{'0.7.10'}
+ if((Get-Item $exe).VersionInfo.ProductVersion -ne $expect){throw 'Wrong channel'}
  $page=Get-Content 'ui/generated.html' -Raw
  if($page -match 'data:image/(png|jpeg|avif|webp)|art-local|GC_ART_DIR'){throw 'Unexpected static game art'}
  New-Item -ItemType Directory -Path "$out/notices" |Out-Null

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 namespace Wop;
 
-record CrewPrefs(string Channel = "stable", bool Auto = false, bool AutoDownload = false, string DownloadProxy = "");
+record CrewPrefs(string Channel = "stable", bool Auto = true, bool AutoDownload = false, string DownloadProxy = "");
 
 sealed partial class Shell
 {
@@ -28,7 +28,7 @@ sealed partial class Shell
         try { saved = saved with { DownloadProxy = DownloadRoute.Normalize(saved.DownloadProxy) }; }
         catch (InvalidDataException) { saved = saved with { DownloadProxy = "" }; }
         if (saved.Channel == "stable") return saved;
-        if (saved.Channel != "beta") return new();
+        if (saved.Channel != "beta") return saved with { Channel = "stable" };
         var stable = saved with { Channel = "stable" };
         try { Atomic(file, stable); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         return stable;
@@ -55,6 +55,7 @@ sealed partial class Shell
     {
         current = CrewUpdate.Current,
         bound = CrewUpdate.Bound,
+        runningBeta = CrewUpdate.IsBeta, betaOffer, betaStatus, betaKey, rollbackVersion, rollbackKey, stableOffer,
         crewPrefs.Channel,
         crewPrefs.Auto,
         crewPrefs.AutoDownload,
@@ -78,12 +79,13 @@ sealed partial class Shell
     {
         if (health || smokeResult != null || initialCheck) return;
         initialCheck = true;
+        StartDiscovery();
         if (crewPrefs.Auto && CrewUpdate.Bound) _ = AutoCrew();
     }
     async Task AutoCrew()
     {
         await ManageCrew(new Command("gc-check"));
-        if (IsLoaded && crewPrefs.Auto && crewPrefs.AutoDownload && phase == "available")
+        if (IsLoaded && !CrewUpdate.IsBeta && ticket?.Channel == "stable" && crewPrefs.Auto && crewPrefs.AutoDownload && phase == "available")
             await ManageCrew(new Command("gc-download"));
     }
     async Task ManageCrew(Command c)
@@ -133,7 +135,11 @@ sealed partial class Shell
             }
             installKey = installNotice = "";
         }
-        else if (transfer != null || writing || busy) return;
+        else if (transfer != null || writing || busy || phase == "arming")
+        {
+            if (c.Action is "gc-rollback-confirm" or "gc-beta-accept") DiscoveryMessage("操作进行中，请稍后重试。");
+            return;
+        }
         using var job = new CancellationTokenSource();
         transfer = job;
         try
@@ -143,22 +149,54 @@ sealed partial class Shell
                 case "gc-channel":
                 case "gc-auto":
                 case "gc-autodownload":
-                    Require(c.Action != "gc-autodownload" || (CrewUpdate.Bound && crewPrefs.Auto), "请先绑定公钥并开启启动时检查");
+                    Require(c.Action != "gc-autodownload" || (!CrewUpdate.IsBeta && CrewUpdate.Bound && crewPrefs.Auto), "请先绑定公钥并开启启动时检查");
                     var next = c.Action switch
                     {
                         "gc-auto" => crewPrefs with { Auto = c.On, AutoDownload = c.On && crewPrefs.AutoDownload },
                         "gc-autodownload" => crewPrefs with { AutoDownload = c.On },
                         _ => crewPrefs with { Channel = c.Value! }
                     };
-                    Require(next.Channel == "stable", "首测仅支持稳定版");
+                    Require(next.Channel == "stable", "配置无效");
                     Atomic(CrewConfig, next);
                     if (next.Channel != crewPrefs.Channel) ResetCrew();
                     crewPrefs = next; break;
+                case "gc-discard":
+                    if (phase is not ("ready" or "paused" or "retry")) return;
+                    goto case "gc-check";
                 case "gc-check":
-                    ResetCrew(); phase = "checking"; NotifyCrew();
-                    ticket = await CrewUpdate.Check(crewPrefs.Channel, job.Token);
+                    ResetCrew(); phase = "checking"; stableOffer = null; _ = CheckBeta(); NotifyCrew();
+                    ticket = await CrewUpdate.Check("stable", job.Token);
                     available = ticket.Read();
-                    phase = available.Version == CrewUpdate.Current ? "current" : "available"; break;
+                    phase = CrewUpdate.CanInstall(available) ? "available" : "current";
+                    if (phase == "available") stableOffer = available;
+                    break;
+                case "gc-rollback-confirm":
+                    if (!CrewUpdate.IsBeta || rollbackKey.Length == 0 || c.Id != rollbackKey || !c.On ||
+                        state?.Running == true || waitingStart || state?.Recovery == true)
+                    { DiscoveryMessage("未回退，请退出游戏并重新确认。"); return; }
+                    writing = true;
+                    ResetCrew(); phase = "arming"; rollbackKey = "";
+                    try
+                    {
+                        NotifyCrew();
+                        if (await Task.Run(Rescue.Busy))
+                        { phase = "error"; description = "请退出游戏并完成待处理任务后重试。"; _ = FindRollback(); return; }
+                        await CrewUpdate.ArmRollback();
+                    }
+                    catch
+                    {
+                        phase = "error"; description = "回退失败，请检查稳定版备份及目录权限。";
+                        _ = FindRollback(); return;
+                    }
+                    finally { writing = false; }
+                    Close(); return;
+                case "gc-beta-accept":
+                    if (!c.On || betaKey.Length == 0 || c.Id != betaKey || betaTicket == null ||
+                        phase is "ready" or "paused" or "retry")
+                    { DiscoveryMessage("状态已变化，请重新查看测试版。"); return; }
+                    ResetCrew(); ticket = betaTicket; available = ticket.Read();
+                    Require(available.Channel == "beta" && CrewUpdate.CanInstall(available), "请重新检查测试版");
+                    betaKey = ""; phase = "available"; goto case "gc-download";
                 case "gc-download":
                     Require(phase is "available" or "paused" or "retry" && ticket != null, "请先检查更新");
                     temp ??= CrewUpdate.Temp();
@@ -217,6 +255,7 @@ sealed partial class Shell
     }
     void StopCrew()
     {
+        discovery.Cancel();
         transfer?.Cancel();
         if (transfer == null) temp?.Dispose();
     }

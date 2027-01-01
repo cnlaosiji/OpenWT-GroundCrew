@@ -193,10 +193,10 @@ sealed class OpenWt(Game game, string? testSettings = null)
         Require(inputs.Length is > 0 and <= 128, "每次请选择 1 到 128 个来源");
         var paths = inputs.Select(p => CI.Equals(Path.GetFileName(p), "mod.json") ? Path.GetDirectoryName(p)! : p).Distinct(CI).ToArray();
         Require(paths.All(p => Path.IsPathFullyQualified(p) && (Directory.Exists(p) || new[] { ".zip", ".rar", ".7z" }.Contains(Path.GetExtension(p), CI))), "仅支持目录、mod.json、ZIP、7z 和 RAR");
-        Require(!paths.Any(p => PairBridge.Protected(Path.GetFileName(p))), "请前往「更新中心 → 社区精选」安装陆战 AI。");
+        Require(!paths.Any(p => PairBridge.Protected(Path.GetFileName(p))), "请前往「下载中心 → 社区精选」安装陆战 AI。");
         var res = await Tool(ModTool, ["sniff", .. paths]);
         Require(!res.Rows("items").Any(i => FirstTest.Protected(i.Str("id"))), FirstTest.ReadOnly);
-        Require(!res.Rows("items").Any(i => PairBridge.Protected(i.Str("id"))), "请前往「更新中心 → 社区精选」安装陆战 AI。");
+        Require(!res.Rows("items").Any(i => PairBridge.Protected(i.Str("id"))), "请前往「下载中心 → 社区精选」安装陆战 AI。");
         Require(!res.Rows("items").Any(i => Center.IsPatch(i.Str("id"))), "请在版本补丁分区使用签名目录，而非单独的 ZIP。");
         if(requireAll){
             var items=res.Rows("items").ToArray();
@@ -253,9 +253,9 @@ sealed class OpenWt(Game game, string? testSettings = null)
                 var parts = target.Split('|');
                 Require(op != "install" || parts.Length == 3, "需要使用原生预检返回的包标识");
                 string id = op == "install" ? parts[1] : target;
-                Require(!PairBridge.Protected(id) && !PairBridge.Protected(Path.GetFileName(parts[0])), "火控必须成套安装或回退，请进入更新中心。");
+                Require(!PairBridge.Protected(id) && !PairBridge.Protected(Path.GetFileName(parts[0])), "火控必须成套安装或回退，请进入下载中心。");
                 Require(!Center.IsPatch(id), "请通过游戏版本补丁分区预览或回退");
-                Require(!Center.Locked(id), "该模组已锁定，请先在更新中心解锁。");
+                Require(!Center.Locked(id), "该模组已锁定，请先在下载中心解锁。");
             }
         }
         var args = new List<string> { op }; args.AddRange(targets); var picked = new HashSet<string>();

@@ -1,7 +1,7 @@
 const opages = {
   home: ['home', '启动首页'],
   mods: ['box', '模组管理'],
-  center: ['refresh', '更新中心'],
+  center: ['refresh', '下载中心'],
   authors: ['repo', '作者仓库'],
   featured: ['star', '社区精选'],
   patches: ['patch', '游戏版本补丁'],
@@ -268,10 +268,10 @@ function drawOpen() {
     mods:
       action(ic('refresh') + '刷新', 'rescan', occupied) + action(ic('plus') + '添加模组', 'owAdd', busyNow),
     featured:
-      action('返回更新中心', 'center') +
+      action('返回下载中心', 'center') +
       action(ic('repo') + '作者仓库', 'authors') +
       action(ic('refresh') + '刷新', 'featured-refresh', false, 'btn red'),
-    authors: action('返回更新中心', 'center') + action(ic('folder') + '导入本地目录', 'author-local'),
+    authors: action('返回下载中心', 'center') + action(ic('folder') + '导入本地目录', 'author-local'),
     center:
       action(ic('repo') + '作者仓库', 'authors') +
       action(ic('folder') + '离线目录', 'hubOffline', busyNow || !o.center.bound) +
@@ -295,7 +295,7 @@ function drawOpen() {
     '</h2></div><div class="actions">' +
     (page === 'patches'
       ? o.fixes
-        ? action('返回更新中心', 'center') +
+        ? action('返回下载中心', 'center') +
           action(ic('folder') + '离线附件', 'fixOffline', busyNow) +
           action(ic('refresh') + '检查更新', 'fixOnline', busyNow)
         : actions.center

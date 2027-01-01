@@ -59,7 +59,7 @@ sealed partial class LaunchDiagnostics
         PairPart.Compare => "比对模组启用状态",
         _ => "识别本地 AI"
     };
-    const string Refresh = "打开「更新中心 → 刷新状态」，查看陆战 AI 详情。仍失败时，请在启动器设置中导出日志。";
+    const string Refresh = "打开「下载中心 → 刷新状态」，查看陆战 AI 详情。仍失败时，请在启动器设置中导出日志。";
     const string Preserve = "请保留当前模组和设置，在启动器设置中导出日志反馈。";
     internal void ServiceResult(JsonObject r)
     {

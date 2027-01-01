@@ -10,12 +10,12 @@ sealed record CrewRelease(string Channel, string Version, string Url, long Size,
 {
     public const string Repo = "https://github.com/cnlaosiji/OpenWT-GroundCrew";
     public const int MaxJson = 65536;
-    public static string Index(string channel) => Repo + "/releases/latest/download/" + (channel switch
+    public static string Index(string channel) => channel switch
     {
-        "stable" => "latest.json",
-        "beta" => "beta.json",
+        "stable" => Repo + "/releases/latest/download/latest.json",
+        "beta" => "https://raw.githubusercontent.com/cnlaosiji/OpenWT-GroundCrew/main/downloads/beta.json",
         _ => throw new InvalidDataException("更新通道无效")
-    });
+    };
 
     static void Expect(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
     public static byte[] Bounded(string file, int cap)
@@ -71,11 +71,16 @@ sealed record CrewRelease(string Channel, string Version, string Url, long Size,
     public void VerifyProduct(string path)
     {
         var info = System.Diagnostics.FileVersionInfo.GetVersionInfo(path);
+        Expect(info.ProductVersion == Version + (Channel == "beta" ? "-beta" : ""), "启动器通道或产品版本不匹配");
         Expect(info.FileVersion == Version + ".0" && info.ProductName == "OpenWT GroundCrew", "启动器产品或文件版本不匹配");
     }
     public void VerifyAsset(Stream file, string current)
     {
         Expect(new System.Version(Version) > new System.Version(current), "同版或旧版禁止安装");
+        VerifyContent(file);
+    }
+    internal void VerifyContent(Stream file)
+    {
         Expect(file.Length == Size, "附件长度不符");
         file.Position = 0;
         Expect(Convert.ToHexStringLower(SHA256.HashData(file)) == Sha256, "附件 SHA-256 不匹配，已拦截");

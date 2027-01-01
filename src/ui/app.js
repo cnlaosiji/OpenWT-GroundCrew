@@ -9,7 +9,10 @@ let data = {},
   timer;
 const bridge = window.chrome.webview;
 function post(action, fields = {}) {
-  if (!busy || action === 'cancel') bridge.postMessage({ action, ...fields });
+  if (!busy || action === 'cancel') {
+    if (action === 'folder') choosingRoot = true;
+    bridge.postMessage({ action, ...fields });
+  }
 }
 function show(t) {
   clearTimeout(timer);
@@ -71,13 +74,16 @@ function render() {
     $('nav').innerHTML = btn(ic('home') + '启动首页', 'folder', 'active');
     $('#toolbar').innerHTML = '<div class="appname">' + ic('folder') + '<h2>选择游戏目录</h2></div>';
     $('#content').innerHTML =
-      '<div class="hero"><h1>OpenWT <b>地勤站</b></h1><p>选择游戏目录后加载本地原图</p></div>';
+      '<div class="welcome-stack"><section class="existing"><h2>已有 OpenWT</h2>' +
+      '<p>选择包含 <b>OpenWT.exe</b> 的文件夹。请勿选择 client 子目录或压缩包。</p>' +
+      btn(ic('folder') + '选择已有目录','folder','btn red') +
+      '<small>也可选择 WOP 0.9.5 / 0.9.5+ 游戏根目录</small></section>'+resourceCard(true)+'</div>';
     $('aside').innerHTML =
-      '<article class="panel">' +
-      head('info', '支持的游戏') +
-      '<div class="owpad">OpenWT · 原生启动器 v3<br>WOP · 0.9.5 / 0.9.5+</div></article><div class="panel startzone">' +
-      btn(ic('folder') + '选择游戏目录', 'folder', 'red launch') +
-      '</div>';
+      '<article class="panel folder-example">' + head('folder','目录示例') +
+      '<section><b>'+ic('folder')+' OpenWT</b><span>选这一层</span>'+
+      '<div>├　OpenWT.exe<br>├　client<br>├　manifests<br>└　runtime</div></section>'+
+      '<p>先将完整资源解压到同一目录，再选择游戏文件夹。</p>'+
+      '<p>把地勤站放在 OpenWT.exe 旁，首次启动即可自动识别。</p></article>';
     $('footer').innerHTML = '待选择目录　·　地勤站 v' + esc(data.crew.current);
     return;
   }
@@ -461,6 +467,7 @@ document.addEventListener('click', (e) => {
   if (patchClick(k)) return;
   if (guideClick(k, e.target.closest('[data-action]'))) return;
   if (feedbackClick(k)) return;
+  if (pilotClick(k)) return;
   if (crewClick(k)) return;
   if (k.startsWith('group:')) {
     category = groups[Number(k.slice(6))];
@@ -507,6 +514,7 @@ bridge.addEventListener('message', ({ data: d }) => {
     }
     return;
   }
+  if (receiveDiscovery(d)) return;
   if (d.type === 'crew-mirror') {
     mirrorReply(d);
     return;
@@ -553,7 +561,7 @@ bridge.addEventListener('message', ({ data: d }) => {
     return;
   }
   if (busy) dlg.close();
-  busy = false;
+  busy = false; choosingRoot = false; maybeNotice();
   if (d.type === 'author-state') {
     receiveAuthors(d);
     return;

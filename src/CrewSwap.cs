@@ -14,13 +14,13 @@ static class CrewSwap
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool GetNamedPipeClientProcessId(SafePipeHandle handle, out uint id);
 
-    static string Name()
+    internal static string Name()
     {
         string name = Path.GetFileName(CrewUpdate.Executable);
         Require(name is "OpenWTLauncher.exe" or "WOPLauncher.exe", "请保留原启动器文件名 OpenWTLauncher.exe 或 WOPLauncher.exe");
         return name;
     }
-    static void CheckPath(string root)
+    internal static void CheckPath(string root)
     {
         Require(Path.IsPathFullyQualified(root) && !root.StartsWith(@"\\") && new DriveInfo(Path.GetPathRoot(root)!).DriveType == DriveType.Fixed, "自更新需要本地固定磁盘");
         for (var d = new DirectoryInfo(root); d != null; d = d.Parent) Plain(d.FullName);
@@ -35,7 +35,7 @@ static class CrewSwap
     {
         content.Position = 0; return Convert.ToHexStringLower(SHA256.HashData(content));
     }
-    static void Copy(Stream content, string path)
+    internal static void Copy(Stream content, string path)
     {
         content.Position = 0;
         using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
@@ -45,7 +45,7 @@ static class CrewSwap
     {
         Plain(path);
         using var file = File.OpenRead(path);
-        item.VerifyAsset(file, CrewUpdate.Current);
+        CrewUpdate.VerifyInstall(item, file);
         item.VerifyProduct(path);
     }
 
@@ -53,9 +53,11 @@ static class CrewSwap
     public static async Task Arm(Envelope envelope, FileStream asset)
     {
         var item = envelope.Read();
-        item.VerifyAsset(asset, CrewUpdate.Current);
+        CrewUpdate.VerifyInstall(item, asset);
         string name = Name(), root = Path.GetDirectoryName(CrewUpdate.Executable)!;
         CheckPath(root); Plain(CrewUpdate.Executable);
+        if (!CrewUpdate.IsBeta && item.Channel == "beta")
+            await CrewRecovery.Preserve(root);
         string id = Prefix + Guid.NewGuid().ToString("N");
         string folder = Inside(root, id);
         Require(!Directory.Exists(folder), "更新临时目录已存在");
@@ -104,7 +106,9 @@ static class CrewSwap
             int length = BitConverter.ToInt32(size); Require(length is > 0 and < 100000, "请求过大");
             byte[] packet = new byte[length];
             pipe.ReadExactlyAsync(packet, limit.Token).AsTask().GetAwaiter().GetResult();
-            var item = JsonSerializer.Deserialize<Envelope>(packet)!.Read();
+            var envelope = JsonSerializer.Deserialize<Envelope>(packet)!;
+            var item = envelope.Read();
+            if (!CrewUpdate.IsBeta && item.Channel == "beta") CrewRecovery.RequireOriginal(root, target);
             Inspect(next, item);
             pipe.WriteByte(1);
             byte[] confirm = new byte[1];
@@ -125,11 +129,13 @@ static class CrewSwap
                 CheckPath(dir.FullName); Plain(target);
                 Require(Hash(target) == original, "原启动器在下载后被更改");
                 Inspect(next, item);
+                if (!CrewUpdate.IsBeta && item.Channel == "beta") CrewRecovery.RequireOriginal(root, target);
+                Atomic(status, new { outcome = "pending", message = "上次替换未完成确认。请核对当前版本，测试版可从更新页恢复稳定版。", backup = dir.Name, original, target = item.Version });
                 File.Replace(next, target, null);
                 try
                 {
                     using var pin = File.OpenRead(target);
-                    item.VerifyAsset(pin, CrewUpdate.Current);
+                    CrewUpdate.VerifyInstall(item, pin);
                     using var health = Start(target, "--gc-health");
                     if (!health.WaitForExit(55000))
                     {
@@ -179,7 +185,7 @@ static class CrewSwap
                 // The update lock is gone. Recheck the final bytes under a short read
                 // handle so a different executable cannot take their place at launch.
                 using var final = File.OpenRead(target);
-                item.VerifyAsset(final, CrewUpdate.Current);
+                CrewUpdate.VerifyInstall(item, final);
                 item.VerifyProduct(target);
                 using var launched = Start(target, null);
             }

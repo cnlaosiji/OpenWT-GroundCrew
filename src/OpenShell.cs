@@ -25,7 +25,7 @@ sealed partial class Shell
     {
         if (open == null || !CI.Equals(open.Root, g.Root)) { open?.Fixes.Dispose(); open = new OpenWt(g, smokeResult == null ? null : smokeResult + ".isolated-prefs"); }
         if (smokeResult == null && Fixes.Supported(open) && File.Exists(open.At("work/release-263.lock"))) await open.Fixes.Refresh(open);
-        Title = CrewUpdate.Title;
+        Title = CrewUpdate.Title + (CrewUpdate.IsBeta ? "  ·  测试版" : "");
 #if STATION_ISOLATED
         Title+=" · 隔离测试版";
 #endif
@@ -227,7 +227,7 @@ sealed partial class Shell
         if (c.Action == "owGithubFile")
         {
             Require(!FirstTest.Protected(key), FirstTest.ReadOnly);
-            Require(!PairBridge.Protected(key) && !ctx.Center.Locked(key) && !ctx.Center.IsPatch(key), "请在更新中心管理锁定版本和配套模组。");
+            Require(!PairBridge.Protected(key) && !ctx.Center.Locked(key) && !ctx.Center.IsPatch(key), "请在下载中心管理锁定版本和配套模组。");
             ctx.Available();
             var mod = mods.Single(x => x.Id == key && x.Repo != null && !x.Builtin);
             var r = updates["mod:" + key];

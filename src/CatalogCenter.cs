@@ -278,7 +278,7 @@ sealed class CatalogCenter(Game game)
             else if (await ask(patchOnly?"游戏版本补丁 · 配套预览":"确认配套安装", text + "\n\n将同时安装原生包和核心适配器，保留已有开关。", ["备份并安装双包"]) != 0) return Last + " 已取消火控安装";
             commit(); Validate(); progress(fire == null ? "提交火控配套并校验备份" : "备份并安装陆战 AI", -1);
             var result = await PairBridge.Run(ctx, "install", bundle.Root, plan!.Str("token"),trial);
-            Last += fire == null ? " 火控配套已安装。" + result.Str("backup") : "陆战 AI v"+pair.Version+" 已安装，可在更新中心回退。";
+            Last += fire == null ? " 火控配套已安装。" + result.Str("backup") : "陆战 AI v"+pair.Version+" 已安装，可在下载中心回退。";
         }
         return Last;
     }

@@ -550,7 +550,7 @@ sealed class Fixes : IDisposable
         var after = install ? candidate!.Targets : Array.Empty<string>();
         var afterCatalog = install ? candidate!.Files[0].Hash : "";
         var afterSchema = install ? candidate!.Schema : 0;
-        Require(!TrialAi.Current(ctx),"请先在更新中心回退陆战 AI 测试版，再更改综合补丁。");
+        Require(!TrialAi.Current(ctx),"请先在下载中心回退陆战 AI 测试版，再更改综合补丁。");
         ExistingPair.RequireMutable(ctx);
         var target = install ? candidateVersion : "";
         var verb = !install ? "回退" : installed == true ? "升级" : "安装";

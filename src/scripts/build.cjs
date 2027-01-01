@@ -48,7 +48,7 @@ let js =
   '\n' +
   read('open.js') +
   '\n' +
-  read('crew.js') +
+  read('crew.js') + '\n' + read('discovery.js') +
   '\n' +
   read('center.js') +
   '\n' +

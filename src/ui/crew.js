@@ -6,7 +6,7 @@ const crewLabel = (s) =>
     paused: '已暂停',
     retry: '下载中断',
     ready: '可安装',
-    available: '有新版本',
+    available: s.runningBeta ? '可返回稳定版' : '有新版本',
     arming: '准备退出',
   })[s.phase] || '地勤站更新';
 const crewPct = (s) => Math.min(100, Math.floor((100 * s.received) / (s.available?.size || 1)));
@@ -16,8 +16,9 @@ function crewTools(settings) {
     btn(
       ic('down') + '<span>' + crewLabel(s) + (s.phase === 'loading' ? ' ' + crewPct(s) + '%' : '') + '</span>',
       'crew',
-      'crew-mini',
+      'crew-mini primary-update',
     ) +
+    (s.runningBeta || s.betaKey ? btn(s.betaKey?'测试版可用':'测试版运行中','crew','beta-badge'):'') +
     btn(
       ic('report') + '<span>反馈问题</span>',
       'report-launcher',
@@ -72,7 +73,7 @@ function drawMirror() {
   box.innerHTML =
     '<div class="gc-mirror-label">' +
     ic('cloud') +
-    '<div><b>网盘下载</b>' +
+    '<div><b>启动器网盘下载</b>' +
     (ready ? '' : '<small>夸克网盘</small>') +
     '</div></div>' +
     (status
@@ -139,7 +140,7 @@ function crewOpen(resetProxy = false) {
   const prior = dlg.open ? dlg.querySelector('.gc-proxy') : null;
   const draft = prior?.querySelector('input')?.value;
   const keepExpanded = prior?.open,
-    scroll = dlg.scrollTop;
+    scroll = dlg.querySelector('.inside')?.scrollTop || 0;
 
   const s = data.crew,
     a = s.available,
@@ -148,7 +149,7 @@ function crewOpen(resetProxy = false) {
       idle: s.bound ? '可手动检查新版本' : '当前构建未绑定发行公钥，在线更新已锁定。',
       current: '已是最新版本',
       error: '检查未完成',
-      available: '发现新版本',
+      available: s.runningBeta ? '可返回稳定版' : '发现新版本',
       ready: '文件校验通过',
       arming: '正在准备备份',
       paused: '已暂停',
@@ -159,7 +160,7 @@ function crewOpen(resetProxy = false) {
     download = ['loading', 'paused', 'retry', 'ready'].includes(s.phase),
     bytes = (n) => (n / 1048576).toFixed(1) + ' MB',
     mode = {
-      available: ['下载更新', 'gc-download'],
+      available: [s.runningBeta?'下载稳定版 v'+a.version:'下载更新', 'gc-download'],
       paused: ['继续下载', 'gc-download'],
       retry: ['重试下载', 'gc-download'],
       loading: ['暂停', 'gc-pause'],
@@ -172,23 +173,23 @@ function crewOpen(resetProxy = false) {
       '"><div><b>OpenWT 地勤站</b><small>OpenWT GroundCrew　/　独立维护的第三方社区项目</small></div><strong>v' +
       esc(s.current) +
       '</strong></div>' +
-      '<div class="gc-options"><span>更新通道</span><div>' +
-      '<strong>稳定版</strong>' +
+      '<div class="gc-options"><span>当前通道</span><div>' +
+      '<strong>'+(s.runningBeta?'测试版':'稳定版')+'</strong>' +
       '</div><label><input type="checkbox" data-action="gc-auto" ' +
       (s.auto ? 'checked ' : '') +
       off(locked) +
       '> 启动时检查</label></div>' +
       '<label class="gc-download"><input type="checkbox" data-action="gc-autodownload" ' +
-      (s.bound && s.auto && s.autoDownload ? 'checked ' : '') +
-      off(locked || !s.bound || !s.auto) +
-      '> 自动后台下载新版本<small>仅在启动检查时下载，安装仍需确认退出</small></label>' +
+      (!s.runningBeta && s.bound && s.auto && s.autoDownload ? 'checked ' : '') +
+      off(locked || !s.bound || !s.auto || s.runningBeta) +
+      '> 自动下载稳定版<small>测试版仅手动下载</small></label>' + betaCard(s, locked) +
       '<section class="gc-mirror" aria-label="网盘下载"></section>' +
       proxyPanel(s, locked) +
       '<div class="gc-status">' +
       ic(s.bound ? 'shield' : 'info') +
       '<div><b>' +
       esc(note) +
-      (a ? '　v' + esc(a.version) : '') +
+      (a ? (a.channel==='beta'?'　测试版 v':'　稳定版 v') + esc(a.version) : '') +
       '</b>' +
       (a ? '<small>已验证发行签名　·　' + bytes(a.size) + '</small>' : '') +
       (!s.bound ? '<small>可继续离线启动、管理模组和导入游戏差分包。</small>' : '') +
@@ -217,6 +218,7 @@ function crewOpen(resetProxy = false) {
         ? '<small>OpenWT Contributors · MIT　/　openwt-v3　' + esc(data.open.buildId) + '</small>'
         : '<small>兼容 WOP 0.9.5、0.9.5+ 和 OpenWT v3</small>') +
       '</section>',
+    (['ready','paused','retry'].includes(s.phase)?btn('放弃本次下载','gc-discard','btn'):s.phase==='available'?btn('重新检查','gc-check','btn'):'') +
     (mode
       ? btn(mode[0], mode[1], 'btn red')
       : btn('检查更新', 'gc-check', 'btn red', off(locked || !s.bound))) +
@@ -234,7 +236,7 @@ function crewOpen(resetProxy = false) {
   };
   input.oninput = update;
   update();
-  if (prior) dlg.scrollTop = scroll;
+  if (prior) dlg.querySelector('.inside').scrollTop = scroll;
   if (!prior || !mirrorView) fetchMirror();
   else drawMirror();
 }
@@ -328,11 +330,11 @@ function crewClick(k) {
     if (!dlg.open || !dlg.querySelector('.crew') || data.crew.phase !== 'ready' || !data.crew.available) return true;
     pop(
       '退出、更新并重启地勤站',
-      '<div class="gc-confirm">将从 v' +
+      '<div class="gc-confirm">将从 '+(data.crew.runningBeta?'测试版 v':'稳定版 v') +
         esc(data.crew.current) +
-        ' 更新到 v' +
+        (data.crew.available.channel==='beta'?' 更新到测试版 v':' 更新到稳定版 v') +
         esc(data.crew.available.version) +
-        '。<br>地勤站将退出并备份旧版。新版检查通过后会自动重启地勤站，请勿重复打开。检查失败会尝试恢复旧版。<br>只更新地勤站，不会启动游戏或更改模组。<p role="status" aria-live="polite"></p></div>',
+        '。<br>地勤站将退出并自动重启。只替换启动器，游戏、模组和存档保持原样。<p role="status" aria-live="polite"></p></div>',
       btn('确认更新并重启', 'gc-install', 'btn red') + btn('返回', 'crew'),
     );
     const box = dlg.querySelector('.gc-confirm');

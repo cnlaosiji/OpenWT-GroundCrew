@@ -15,7 +15,7 @@ sealed partial class Shell
             Progress("核对内置陆战 AI");
             await hub.Diagnose(ctx);
             var current=hub.Pair;
-            Require(current.Flag("ok"),"请先在更新中心检查陆战 AI。");
+            Require(current.Flag("ok"),"请先在下载中心检查陆战 AI。");
             string action="";
             if (!current.Flag("paired"))
             {

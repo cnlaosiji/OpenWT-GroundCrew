@@ -267,3 +267,44 @@ dialog .gc-mirror-actions .btn{font-size:.94em;padding:.45em .68em}
  .gc-mirror{margin-top:.55em;padding:.45em .72em}
  dialog:has(.gc-mirror) .gc-status{padding:.68em;margin:.65em 0}
 }
+
+#tools .beta-badge,.pilot b{background:#603f1c;color:#ffdc93;border:1px solid #b58040;border-radius:4px;padding:.32em .62em;white-space:nowrap;font-weight:650}
+#tools .beta-badge{font-size:.92em}
+.pilot,.supply{border:1px solid #78552d;border-radius:6px;padding:.7em .9em;background:linear-gradient(110deg,#3c2a1e,#1a2129);margin:.5em 0;overflow-wrap:anywhere}
+.pilot>div,.supply{display:flex;align-items:center;gap:.7em;flex-wrap:wrap}
+.pilot span,.supply>div{flex:1}
+.pilot .btn,.supply .btn{font-size:.95em;padding:.45em .76em}
+.pilot small:empty{display:none}
+.pilot-notes,.bulletin{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}
+.pilot-notes,.bulletin{max-height:45vh;overflow:auto}
+.supply{grid-column:1/-1;margin:0;border-color:#38546c;background:linear-gradient(115deg,#1b364d,#121f2b);color:#eef7ff}
+.supply small{color:#b3c8da}
+.short-url{display:block;font-size:.88em}
+.welcome-stack{margin:auto 0;display:grid;gap:1.1em;padding:1.5em}
+.welcome-stack section{padding:1.5em;border:1px solid #38546c;border-radius:7px;background:linear-gradient(115deg,#1b364d,#121f2b)}
+.welcome-stack h2{margin:0;font-size:1.45em}
+.welcome-stack p,.folder-example p{color:#c3ced9;line-height:1.65;margin:.6em 0 1em}
+.welcome-stack .existing{border-left:3px solid #ed5147}
+.welcome-stack .existing .btn{padding:.8em 1.3em;margin-right:1em}
+.welcome-stack .existing small{display:inline-block;color:#acbbca;margin-top:.8em}
+.welcome-stack .supply>div{flex-basis:100%}
+.welcome-stack .short-url{display:inline-block;margin-left:.8em}
+#content:has(.welcome-stack){display:flex;flex-direction:column;overflow:auto}
+.folder-example section,.folder-example p{margin:1.5em}
+.folder-example section{line-height:2;color:#d4e2ee}
+.folder-example section b{display:inline-flex;align-items:center;gap:.5em}
+.folder-example section span{margin-left:.8em;font-size:.9em;color:#92c9fb}
+.folder-example section div{padding-left:.45em;color:#b7c8d8}
+#tools .primary-update span{display:inline}
+@media(max-width:1080px){.supply{font-size:.9em;gap:.4em;padding:.52em}.supply .btn{padding:.45em .5em}#tools:has(.beta-badge) .feedback-entry span{display:none}}
+
+dialog[open]:is(:has(.crew),:has(.pilot.confirm),:has(.gc-confirm)){
+ display:flex;flex-direction:column;max-height:93vh;overflow:hidden;box-sizing:border-box;
+}
+dialog:is(:has(.crew),:has(.pilot.confirm),:has(.gc-confirm))>.inside{
+ min-height:0;overflow:auto;overscroll-behavior:contain
+}
+dialog:is(:has(.crew),:has(.pilot.confirm),:has(.gc-confirm))>.actions{
+ flex:none;flex-wrap:wrap;padding:.85em 1.25em;background:#141d27;border-top:1px solid var(--line)
+}
+.pilot p{margin:.44em 0}

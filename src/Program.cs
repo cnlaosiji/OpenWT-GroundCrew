@@ -17,7 +17,11 @@ static class Program
         if(args is [var mode,var root,var inputs,var outputFile] && mode is "--catalog-test" or "--catalog-undo" or "--catalog-preview" or "--catalog-native" or "--catalog-checks" or "--catalog-patch")return CatalogLab.Run(root,inputs,outputFile,mode).GetAwaiter().GetResult();
         if(args is not ["--smoke",_,_] || !File.Exists(Path.Combine(args[1],"groundcrew.fixture")))return 2;
 #endif
-        if (args is ["--gc-swap"]) return CrewSwap.Run();
+        if (args is ["--gc-swap"])
+        {
+            Environment.SetEnvironmentVariable(Rescue.RestartFlag, "1");
+            return CrewSwap.Run();
+        }
 #if GROUND_LAB
         if(args is ["--lab-cycle"])return LabSource.Cycle().GetAwaiter().GetResult();
         if(args is ["--gc-health"] && File.Exists(Path.Combine(AppContext.BaseDirectory,"lab-fail-health")))return 7;
@@ -43,6 +47,9 @@ static class Program
         if (!first) { if (!smoke) MessageBox.Show("启动器已经打开。"); return 1; }
         try
         {
+            #if GROUND_BETA && !STATION_ISOLATED && !GROUND_LAB && !CATALOG_TEST
+            if (Rescue.TryRestore(args.Length)) return 0;
+#endif
             var app = new Application();
             app.DispatcherUnhandledException += (s, e) => { e.Handled = true; if (probe || smoke) { if (smoke) File.WriteAllText(args[2], e.Exception.ToString()); app.Shutdown(5); return; } MessageBox.Show(e.Exception.Message, "启动器错误"); };
 #if STATION_ISOLATED
@@ -85,10 +92,8 @@ sealed partial class Shell : Window
         {
             try { prefs = Parse<Settings>(TextFile(Prefs)); } catch { prefs = new(); }
         }
-        var folders = new[] { prefs.Folder, AppContext.BaseDirectory };
-        if (!health) root ??= folders.FirstOrDefault(f => !string.IsNullOrWhiteSpace(f) && (OpenWt.Detect(f) || Game.Valid(f)));
-        if (root != null) game = new Game(root);
-        Title = CrewUpdate.Title; Width = 1380; Height = 860; MinWidth = 920; MinHeight = 730;
+        if (!health && root != null) game = new Game(root); // explicit isolated / smoke root
+        Title = CrewUpdate.Title + (CrewUpdate.IsBeta ? "  ·  测试版" : ""); Width = 1380; Height = 860; MinWidth = 920; MinHeight = 730;
         WindowStartupLocation = WindowStartupLocation.CenterScreen; if (smokeResult != null) ShowInTaskbar = false;
         if (SystemParameters.WorkArea.Width < Width || SystemParameters.WorkArea.Height < Height) WindowState = WindowState.Maximized;
         MinHeight = Math.Min(MinHeight, SystemParameters.WorkArea.Height); MinWidth = Math.Min(MinWidth, SystemParameters.WorkArea.Width);
@@ -158,6 +163,46 @@ sealed partial class Shell : Window
         Send(new { type = "state", crew = CrewView(), open = open?.Snapshot(), state, mods, updates, hints,
             prefs.Source, prefs.CheckMods, message, waitingStart = waitingStart || launch is {Active:false}, launch, externalClient });
     }
+    internal static IEnumerable<string> StartupRoots(string? saved, string local)
+    {
+        var seen = new HashSet<string>(CI);
+        foreach (var path in new[] { saved, local })
+        {
+            if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)) continue;
+            string full;
+            try { full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)); }
+            catch (Exception e) when (e is IOException or ArgumentException or NotSupportedException) { continue; }
+            if (seen.Add(full) && (OpenWt.Detect(full) || Game.Valid(full))) yield return full;
+        }
+    }
+    void ClearSelection()
+    {
+        var previous = open;
+        open = null; game = null; state = null; mods = []; launch = null;
+        waitingStart = false; updates.Clear(); hints.Clear();
+        previous?.Fixes.Dispose();
+    }
+    async Task InitialScan()
+    {
+        if (game != null || smokeResult != null) { await Scan(); return; }
+        Exception? failed = null;
+        foreach (var path in StartupRoots(prefs.Folder, AppContext.BaseDirectory))
+        {
+            try
+            {
+                game = new Game(path);
+                await Scan();
+                _ = open?.Snapshot();
+                return;
+            }
+            catch (Exception e) when (e is not (OutOfMemoryException or OperationCanceledException))
+            {
+                failed = e;
+                ClearSelection();
+            }
+        }
+        if (failed != null) throw new InvalidDataException("无法读取游戏目录，请重新选择。\n" + failed.Message, failed);
+    }
     async Task Scan()
     {
         if (game == null) { state = null; mods = []; return; }
@@ -166,7 +211,7 @@ sealed partial class Shell : Window
         var art=await Task.Run(()=>LocalArt.Load(selected,native));
         Send(new {type="local-art", root=selected, art.Images, art.Missing});
         if (native) { await ScanOpen(game); return; }
-        open?.Fixes.Dispose();open = null; Title = CrewUpdate.Title;
+        open?.Fixes.Dispose();open = null; Title = CrewUpdate.Title + (CrewUpdate.IsBeta ? "  ·  测试版" : "");
         state = await Task.Run(game.Inspect);
         mods = [];
         if (state.Ready)
@@ -214,6 +259,11 @@ sealed partial class Shell : Window
             if (!busy || smokeResult != null) FeedbackCommand(c);
             return;
         }
+        if (c.Action is "notice-read" or "resources-open" or "resources-copy" or "resources-refresh" or "gc-qq")
+        {
+            if (!health && smokeResult == null) DiscoveryAction(c);
+            return;
+        }
         if (c.Action.StartsWith("gc-mirror-", StringComparison.Ordinal)) { await MirrorAction(c);return; }
         if (c.Action.StartsWith("gc-", StringComparison.Ordinal)) { if (smokeResult == null) await ManageCrew(c); return; }
         if (c.Action.StartsWith("patch-",StringComparison.Ordinal)) { PatchReply(c);return; }
@@ -222,6 +272,7 @@ sealed partial class Shell : Window
         if (busy || smokeResult != null && c.Action != "init") return;
         busy = true; cts = new(); var token = cts.Token;
         string? message = null;
+        bool replacingRoot = false;
         try
         {
             if (c.Action.StartsWith("author-", StringComparison.Ordinal) || c.Action.StartsWith("featured-", StringComparison.Ordinal))
@@ -250,7 +301,8 @@ sealed partial class Shell : Window
             {
                 case "init":
                 case "rescan":
-                    Progress("读取版本与模组"); updates.Clear(); hints.Clear(); await Scan();
+                    Progress("读取版本与模组"); updates.Clear(); hints.Clear();
+                    if (c.Action == "init") await InitialScan(); else await Scan();
                     if (smokeResult != null) { Display(); await Smoke(); return; }
                     if (state?.Running != true && prefs.CheckMods && mods.Any(m => m.Repo != null)) { Display(); await Check(true, token); }
                     break;
@@ -265,8 +317,12 @@ sealed partial class Shell : Window
                             if (!Confirm("信任此 OpenWT 安装？", "启动器会调用所选目录内的 OpenWT 程序及模组管理脚本。\n" + choose.FolderName)) break;
                             _ = new OpenWt(new Game(choose.FolderName));
                         }
-                        Save(prefs with { Folder = choose.FolderName }); game = new Game(choose.FolderName); open?.Fixes.Dispose();open = null;
-                        updates.Clear(); hints.Clear(); await Scan();
+                        replacingRoot = true;
+                        ClearSelection();
+                        game = new Game(choose.FolderName);
+                        await Scan();
+                        _ = open?.Snapshot();
+                        Save(prefs with { Folder = choose.FolderName });
                     }
                     break;
                 case "settings":
@@ -317,6 +373,13 @@ sealed partial class Shell : Window
         }
         catch (Exception e)
         {
+            if (smokeResult == null && (c.Action == "init" || replacingRoot || (c.Action == "folder" && game == null)))
+            {
+                ClearSelection();
+                Display();
+                Failure(e);
+                return;
+            }
             if(open!=null && c.Action is ("start" or "owCheck") && e is not (LaunchProblem or OperationCanceledException or System.ComponentModel.Win32Exception {NativeErrorCode:1223}) && open.Recent!=null)
                 e=new LaunchProblem(open.Recent.Failed(e));
             if (open != null || c.Action is "import" or "download" or "importMod" or "undo" or "toggle")

@@ -46,9 +46,9 @@ static class TrialAi
     }
     public static string VerifyCurrent(OpenWt ctx)
     {
-        Require(Current(ctx),"请先在更新中心检查陆战 AI。");
+        Require(Current(ctx),"请先在下载中心检查陆战 AI。");
         var version=ExistingPair.Validate(ctx).Str("version");
-        Require(version is Version or "2.1.1" or "2.1.2","请先在更新中心检查陆战 AI。");
+        Require(version is Version or "2.1.1" or "2.1.2","请先在下载中心检查陆战 AI。");
         return version;
     }
     public static async Task<JsonObject> Settings(OpenWt ctx, string? assignment=null)

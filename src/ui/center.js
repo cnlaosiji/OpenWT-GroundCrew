@@ -427,7 +427,7 @@ function patchPageBody() {
       : '<div class="vp-source"><span>' +
         esc(source) +
         '</span>' +
-        action('返回更新中心', 'center', false, 'link') +
+        action('返回下载中心', 'center', false, 'link') +
         '</div>' +
         (!h.checkedAt && rows.length
           ? '<p class="vp-offline">仅显示本地已装补丁，安装更新前需重新验签。</p>'
@@ -513,7 +513,7 @@ function centerPage() {
     '<div class="au-choices">' +
     patchShelf() +
     featuredEntrance() +
-    builtinAi(h) +
+    builtinAi(h) + resourceCard() +
     '</div>' +
     '<div class="hub-bar"><div id="hub-tabs"></div><input type="search" id="hub-find" placeholder="搜索名称、作者或 ID" value="' +
     esc(hubQuery) +

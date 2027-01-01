@@ -8,14 +8,33 @@ sealed record Envelope(byte[] Raw, byte[] Signature, string Channel)
 {
     public CrewRelease Read()
     {
-        Require(Channel == "stable", "首测仅支持稳定版");
+        Require(Channel is "stable" or "beta", "更新通道无效");
         Require(CrewUpdate.Bound, "未绑定发行公钥，已禁用在线更新");
-        return CrewRelease.Verify(CrewUpdate.Key, Raw, Signature, Channel, CrewUpdate.Current);
+        return CrewRelease.Verify(CrewUpdate.Key, Raw, Signature, Channel, CrewUpdate.IsBeta && Channel == "stable" ? "0.0.0" : CrewUpdate.Current);
     }
 }
 
 static class CrewUpdate
 {
+#if GROUND_BETA
+    public static bool IsBeta => true;
+#else
+    public static bool IsBeta => false;
+#endif
+    internal sealed class NoBetaException() : IOException("暂无测试版");
+    public static bool CanInstall(CrewRelease item) => item.Channel switch
+    {
+        "stable" => IsBeta || new Version(item.Version) > new Version(Current),
+        "beta" => IsBeta ? new Version(item.Version) > new Version(Current) : new Version(item.Version) >= new Version(Current),
+        _ => false
+    };
+    internal static void VerifyInstall(CrewRelease item, Stream file)
+    {
+        Require(CanInstall(item), "同通道仅允许升级");
+        item.VerifyContent(file);
+    }
+    public static string RollbackVersion => CrewRecovery.Version;
+    public static Task ArmRollback() => Task.Run(CrewRecovery.Arm);
     public static readonly string Current = typeof(CrewUpdate).Assembly.GetName().Version!.ToString(3);
     public static string Title => "OpenWT 地勤站   ·   v" + Current;
     public static string Executable => Environment.ProcessPath!;
@@ -102,9 +121,13 @@ static class CrewUpdate
     {
         Require(Bound, "尚未绑定发行公钥，在线更新已锁定。离线功能可正常使用。");
         using var t = CancellationTokenSource.CreateLinkedTokenSource(ct); t.CancelAfter(TimeSpan.FromSeconds(25));
-        Require(channel == "stable", "首测仅支持稳定版");
+        Require(channel is "stable" or "beta", "更新通道无效");
         var url = CrewRelease.Index(channel);
-        var envelope = new Envelope(await Fetch(url, CrewRelease.MaxJson, t.Token).ConfigureAwait(false),
+        byte[] raw;
+        try { raw = await Fetch(url, CrewRelease.MaxJson, t.Token).ConfigureAwait(false); }
+        catch (HttpRequestException e) when (channel == "beta" && e.StatusCode == HttpStatusCode.NotFound)
+        { throw new NoBetaException(); }
+        var envelope = new Envelope(raw,
             await Fetch(url + ".sig", 90, t.Token).ConfigureAwait(false), channel);
         _ = envelope.Read();
         return envelope;
@@ -118,12 +141,13 @@ static class CrewUpdate
     public static async Task Download(Envelope envelope, FileStream partial, Action<long> progress, CancellationToken ct)
     {
         var item = envelope.Read();
-        Require(new Version(item.Version) > new Version(Current), "同版或旧版禁止下载");
+        Require(CanInstall(item), "同通道仅允许升级");
         if (partial.Length >= item.Size) partial.SetLength(0);
         long offset = partial.Length;
         using var t = CancellationTokenSource.CreateLinkedTokenSource(ct);
         t.CancelAfter(TimeSpan.FromSeconds(45));
-        using var res = await DownloadRoute.Asset(item.Url, offset, item.Size, t.Token, Open).ConfigureAwait(false);
+        using var res = await (item.Channel == "beta" ? Open(item.Url, offset, t.Token)
+            : DownloadRoute.Asset(item.Url, offset, item.Size, t.Token, Open)).ConfigureAwait(false);
         if (res.StatusCode == HttpStatusCode.OK) offset = 0;
         else
         {
@@ -148,7 +172,7 @@ static class CrewUpdate
         }
         ct.ThrowIfCancellationRequested();
         Require(partial.Length == item.Size, "传输中断，请重试");
-        try { item.VerifyAsset(partial, Current); }
+        try { VerifyInstall(item, partial); }
         catch { partial.SetLength(0); throw; }
     }
 }
