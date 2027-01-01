@@ -318,3 +318,5 @@
 }
 .fix-baseline details { margin-top:.32em; font-size:.91em; color:#c6d1de }
 .fix-baseline summary { color:#efc38d; cursor:pointer }
+
+.visiting #toolbar h2::after{content:" · 刷新中";font-size:.64em;color:#b9ccdc}

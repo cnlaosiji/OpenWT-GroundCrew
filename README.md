@@ -2,19 +2,17 @@
 
 **OpenWT 地勤站是一款为 OpenWT 玩家制作的社区启动器。** 在首页调好画质、选好模组，就能直接启动游戏。想装新模组或综合补丁，把包拖进窗口就行。
 
-**[下载 Windows 版](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/download/v0.7.10/OpenWT-GroundCrew-0.7.10-win-x64.zip)**　·　[最新版本](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/latest)　·　[安装说明](INSTALL.md)　·　[反馈问题](https://github.com/cnlaosiji/OpenWT-GroundCrew/issues/new/choose)
+**[下载 Windows 版](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/download/v0.7.11/OpenWT-GroundCrew-0.7.11-win-x64.zip)**　·　[最新版本](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/latest)　·　[安装说明](INSTALL.md)　·　[反馈问题](https://github.com/cnlaosiji/OpenWT-GroundCrew/issues/new/choose)
 
 **QQ 反馈群：`535533067`**　主要收集地勤站启动器和综合修复补丁的详细反馈与 Bug 报告。反馈时请尽量附上版本号、复现步骤和报错截图。
 
 ![地勤站启动首页，左侧切换模组和更新，右侧调整画质并启动游戏](docs/screenshots/home.png)
 
-## 0.7.10 更新了什么？
+## 0.7.11 更新了什么？
 
-**还没下载游戏？** 打开地勤站，在首屏选择「OpenWT 全资源 → 打开网盘」，也可以点「复制链接」。解压游戏后点「选择已有目录」。已经选好游戏的玩家，可在「下载中心」找到同一个入口。
+**装好内置补丁后，在哪里看新版？** 打开「地勤站更新 → 启动时检查」后，首次用内置按钮安装综合补丁 0.1.1 并通过启动预检，地勤站会在后台检查一次新版。发现更新时，下载中心和补丁页会显示「可更新至 v0.1.8」。点「下载 v0.1.8 并校验」后才会下载，安装前仍需核对预览并确认。
 
-原来的「更新中心」改名为「下载中心」。有新公告时，地勤站会在启动后显示。想再读一次，点「查看公告」。
-
-想试新功能，可以在「地勤站更新」手动检查测试版。测试版需要单独确认，不会自动下载。[了解测试版与回退](INSTALL.md#测试版与回退)
+在下载中心和模组管理之间来回切换时，地勤站会复用近期未变化的列表，减少重复检查。刷新期间也可以切换页面。需要立即重新检查时，点「刷新状态」。
 
 ## 第一次使用
 

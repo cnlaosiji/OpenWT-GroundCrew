@@ -72,6 +72,7 @@ sealed class OpenWt(Game game, string? testSettings = null)
         buildId = Manifest.Str("buildId"),
         decals = File.Exists(At("OpenWT贴花管理器.exe"))
     };
+    public VisitCache Visits { get; } = new();
     public async Task Refresh()
     {
         Notice = null;
@@ -89,6 +90,7 @@ sealed class OpenWt(Game game, string? testSettings = null)
         catch (Exception) { LastUpdate = "无法读取上次更新报告"; }
         try
         {
+            var stamp=Visits.Generation;
             Library = await Tool(ModTool, ["library"]);
             if (ExistingPair.Present(this) && !TrialAi.Current(this)) Notice = ExistingPair.Message;
             if (Library.Str("summary").Contains("Unverified mode GUI source")) Notice = Diagnostic(Library.Str("summary"));
@@ -98,8 +100,9 @@ sealed class OpenWt(Game game, string? testSettings = null)
                 m["tags"] = JsonSerializer.SerializeToNode(ModTags.Classify(null, m));
                 if (m.Str("scope") == "normal" && !m.Flag("missing")) ReadCard(m);
             }
+            if(Library.Flag("ok")) Visits.Library(stamp); else Visits.Dirty();
         }
-        catch (Exception e) { Library = new(); Notice = e.Message; }
+        catch (Exception e) { Visits.Dirty(); Library = new(); Notice = e.Message; }
     }
     void ReadCard(JsonObject m)
     {

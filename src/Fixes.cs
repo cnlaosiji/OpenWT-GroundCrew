@@ -220,6 +220,14 @@ sealed class Fixes : IDisposable
         Require(receipt.Str("owner") == Station.CumulativeId && receipt.Str("version") == version && Sha(receipt.Str("catalog")), "补丁记录已变化，请刷新。");
         return receipt.Str("catalog");
     }
+    internal long BuiltinSuccess { get; private set; }
+    internal string Suggestion { get; set; } = "";
+    internal bool OnBuiltin => installed==true && installedVersion==Version && !recovery && reason.Length==0;
+    internal string? Suggest(FixesTransport.Latest? answer)
+    {
+        if (!OnBuiltin || answer == null || answer.Cached || !IsNewCandidate(answer.Release)) return null;
+        return answer.Release.Version;
+    }
     bool IsNewCandidate(FixesTransport.Release release)
     {
         if (installed != true) return true;
@@ -344,6 +352,7 @@ sealed class Fixes : IDisposable
         version = Version,
         builtinVersion = Version,
         installedVersion,
+        suggested = OnBuiltin ? Suggestion : "",
         installedSchema,
         installedTargets,
         installedNotes = installedRelease?.Notes ?? "",
@@ -436,6 +445,7 @@ sealed class Fixes : IDisposable
     public Task Check(OpenWt ctx, string? folder) => Check(ctx, folder, false);
     public async Task Check(OpenWt ctx, string? folder, bool force)
     {
+        Suggestion="";
         using var prior = folder == null && verified && !offline ? lease : null;
         var priorRoute = route;
         if (prior != null) lease = null;
@@ -544,6 +554,7 @@ sealed class Fixes : IDisposable
         if (!install && installed == false) return "尚未安装";
         Require(!install || candidate != null && verified && local != null && (installed == false || Newer), "请重新检查补丁版本");
         var folder = install ? local : null;
+        var fromBuiltin = builtin;
         var original = installedVersion;
         int originalSchema = installedSchema;
         var before = installedTargets;
@@ -584,6 +595,8 @@ sealed class Fixes : IDisposable
             Require(await Refresh(ctx) && installedVersion == target && done.Str("installedVersion") == target && installedSchema == afterSchema && installedCatalog == afterCatalog && installedTargets.SequenceEqual(after) && Paths(done, "installedTargets").SequenceEqual(after), "未确认补丁状态，请重新检查");
             await Refresh(ctx, true);
             Require(installedVersion == target && installedCatalog == afterCatalog && installedSchema == afterSchema && installedTargets.SequenceEqual(after), "启动检查时补丁状态已变化");
+            Suggestion = "";
+            if(install && fromBuiltin && target==Version && original=="") BuiltinSuccess++;
             return "版本补丁已" + verb;
         }
         catch (OperationCanceledException) { Invalidate(); throw; }

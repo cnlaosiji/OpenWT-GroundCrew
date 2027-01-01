@@ -75,6 +75,11 @@ sealed class CatalogCenter(Game game)
     {
         ctx.Available();
         await ctx.Refresh();
+        await ReadPair(ctx);
+    }
+    public void ClearPair() => Pair=null;
+    public async Task ReadPair(OpenWt ctx)
+    {
         Pair = null;
         if (ctx.Manifest.Str("buildId") != Standalone.Target) return;
         try

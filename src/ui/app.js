@@ -1,6 +1,7 @@
 const esc = escapeText;
 paths.settings =
   'M10 2h4l.7 2.8 2.4 1.4 2.7-.8 2 3.5-2 2v2.4l2 2-2 3.5-2.7-.8-2.4 1.4L14 22h-4l-.7-2.6-2.4-1.5-2.7.8-2-3.5 2-2v-2.4l-2-2 2-3.5 2.7.8 2.4-1.4z M15.4 12a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 1 1 6.8 0';
+let visiting=false, afterVisit=null;
 let data = {},
   page = 'patch',
   tab = 0,
@@ -9,6 +10,9 @@ let data = {},
   timer;
 const bridge = window.chrome.webview;
 function post(action, fields = {}) {
+  if(visiting && ['hubVisit','modsVisit','fixStatus','author-list','featured-refresh','st-refresh','hqScan'].includes(action)){
+    afterVisit={page,action,fields};return;
+  }
   if (!busy || action === 'cancel') {
     if (action === 'folder') choosingRoot = true;
     bridge.postMessage({ action, ...fields });
@@ -458,6 +462,7 @@ const commands = {
 document.addEventListener('click', (e) => {
   const k = e.target.closest('[data-action]')?.dataset.action;
   if (!k) return;
+  if (visiting && !Object.hasOwn(opages,k) && k!=='close') {show('正在刷新本地状态，请稍候');return}
   if (k === 'diagnostic-export') {
     const status = dlg.querySelector('[data-diagnostic-result]');
     if (status) status.textContent = busy ? '正在处理其他任务，请稍后导出。' : '请选择保存位置…';
@@ -494,6 +499,24 @@ dlg.oncancel = (e) => {
   }
 };
 bridge.addEventListener('message', ({ data: d }) => {
+  if(d.type==='visit'){
+    visiting=d.active;
+    document.body.classList.toggle('visiting',visiting);
+    if(!visiting){
+      const pending=afterVisit;afterVisit=null;
+      if(pending?.page===page && pending.action!=='modsVisit' && !(pending.action==='hubVisit'&&d.center)) post(pending.action,pending.fields);
+      else if(d.center===false && page==='center' && data.open && !locked()) post('hubVisit');
+    }
+    return;
+  }
+  if(d.type==='patch-tip'){
+    if(data.state?.root===d.root && data.open?.fixes?.installedVersion===d.installed && !busy){
+      data.open.fixes.suggested=d.version;
+      if(['patches','center','mods'].includes(page)) render();
+      show('综合补丁可更新至 v'+d.version+'，请到下载中心查看');
+    }
+    return;
+  }
   if (d.type === 'diagnostic-result') {
     const status = dlg.querySelector('[data-diagnostic-result]');
     if (dlg.open && status) status.textContent = d.message;
@@ -581,6 +604,7 @@ bridge.addEventListener('message', ({ data: d }) => {
     resetOpen();
   }
   if (localArt && localArt.root !== d.state?.root) setLocalArt(null);
+  if(visiting) selectedMod=null;
   data = d;
   render();
   if (localArt?.missing?.length) show('原图缺失或不匹配 · ' + localArt.missing.length + ' 张');

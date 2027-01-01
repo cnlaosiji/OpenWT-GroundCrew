@@ -59,6 +59,7 @@ function patchPresentation(f) {
   const count = next ? f.fixCount : f.installedCount;
   const available = next ? f.candidateVersion : !current && valid(f.builtinVersion) ? f.builtinVersion : '';
   const summary = !current ? (available ? '可安装 v' + available : '等待可用补丁')
+    : current && f.suggested && !next ? '可更新至 v'+f.suggested
     : next ? '可更新至 v' + available
     : count > 0 ? '累计修复 ' + count + ' 项'
     : f.installedVersion === f.builtinVersion ? '累计修复 ' + fixItems.length + ' 项' : '查看补丁详情';
@@ -76,7 +77,7 @@ function fixShelf(f,n) {
     '<i>' + ic('patch') + '</i><div><strong>综合补丁</strong>' + fixBadge(status) +
     '<small>' + esc(status.summary) + (n ? ' · 另有 ' + n + ' 项更新' : '') + '</small></div>' +
     '<span>查看补丁 ' + ic('right') + '</span>',
-    'patches', 'patch-shelf fix-shelf' + (status.next || n ? ' incoming' : '')
+    'patches', 'patch-shelf fix-shelf' + (status.next || f.suggested || n ? ' incoming' : '')
   );
 }
 const fixItems = [
@@ -170,6 +171,7 @@ function fixCard(f) {
         '<details><summary>查看原始提示</summary>' + esc(f.baselineIssue) + '</details></div>'
       : detail ? '<div class="fix-result" role="status">' + esc(detail) + '</div>' : '') +
     '<div class="actions">' +
+    (current && f.suggested && !next ? action('下载 v'+esc(f.suggested)+' 并校验','fixOnline',locked(),'btn red') : '') +
     main +
     (f.baselineIssue && detail.includes('使用差分 ZIP') ? action('前往差分更新', 'update', false) : '') +
     (f.needsLauncher ? action('地勤站更新', 'crew', false, 'btn patch-boost') : '') +

@@ -23,7 +23,7 @@ sealed partial class Shell
     }
     async Task ScanOpen(Game g, bool readSettings = true)
     {
-        if (open == null || !CI.Equals(open.Root, g.Root)) { open?.Fixes.Dispose(); open = new OpenWt(g, smokeResult == null ? null : smokeResult + ".isolated-prefs"); }
+        if (open == null || !CI.Equals(open.Root, g.Root)) { open?.Visits.Dispose(); open?.Fixes.Dispose(); open = new OpenWt(g, smokeResult == null ? null : smokeResult + ".isolated-prefs"); if(smokeResult==null) open.Visits.Watch(g.Root); }
         if (smokeResult == null && Fixes.Supported(open) && File.Exists(open.At("work/release-263.lock"))) await open.Fixes.Refresh(open);
         Title = CrewUpdate.Title + (CrewUpdate.IsBeta ? "  ·  测试版" : "");
 #if STATION_ISOLATED
@@ -32,7 +32,11 @@ sealed partial class Shell
         state = open.Info();
         if (smokeResult == null && !state.Running && !state.Recovery) { await open.Refresh(); if (readSettings) { await open.Quick.Read(open); await open.Station.Refresh(open); } }
         state = open.Info();
-        mods = open.Library.Rows("mods").Select(m => new ModInfo(m.Str("id"), m.Str("name"), m.Str("version"), m.Str("author"),
+        mods = ReadMods(open);
+    }
+    static List<ModInfo> ReadMods(OpenWt open)
+    {
+        return open.Library.Rows("mods").Select(m => new ModInfo(m.Str("id"), m.Str("name"), m.Str("version"), m.Str("author"),
             string.IsNullOrEmpty(m.Str("repo")) ? null : m.Str("repo"), m.Flag("enabled"), m.Flag("builtin"), m.Str("source"), null,
             m.Str("error") == "" ? null : m.Str("error"), [])).ToList();
     }
@@ -142,7 +146,12 @@ sealed partial class Shell
             try
             {
                 if (c.Action == "fixBuiltin")
-                    return await fixes.InstallBuiltin(ctx, Ask, Report);
+                {
+                    var previous = fixes.BuiltinSuccess;
+                    var result = await fixes.InstallBuiltin(ctx, Ask, Report);
+                    if (previous != fixes.BuiltinSuccess && fixes.OnBuiltin) _ = DiscoverPatch(ctx);
+                    return result;
+                }
                 if (c.Action == "fixStatus")
                 {
                     Progress("读取版本补丁状态"); await fixes.Refresh(ctx); return null;
@@ -267,7 +276,7 @@ sealed partial class Shell
             if (await Ask("恢复中断事务", "使用 OpenWT 原有恢复工具处理上次未完成的模组或差分更新。", ["恢复"]) != 0) return null;
             if (Directory.Exists(ctx.At("work/update-txn"))) await ctx.Tool(OpenWt.DeltaTool, ["recover"]);
             if (Directory.Exists(ctx.At("work/mod-runtime/pending-change"))) await ctx.Tool(OpenWt.ModTool, ["recover"]);
-            open?.Fixes.Dispose();open = null; await Scan(); return "已完成恢复";
+            open?.Visits.Dispose(); open?.Fixes.Dispose();open = null; await Scan(); return "已完成恢复";
         }
         if (c.Action == "owRestoreStandalone")
         {
@@ -410,7 +419,7 @@ sealed partial class Shell
             if (await Ask("应用 OpenWT 差分包", Path.GetFileName(target) + "\n" + OpenWt.Summary(plan) + "\n\n差分包可能更新原启动程序。仅安装可信包。" + (ctx.Manifest.Str("openwtVersion") == "1.0.1" ? "如有本地语言修复，请先按维护记录恢复原包。" : "请勿装回旧版语言包。"), ["确认更新"]) != 0) return null;
             Progress("OpenWT 正在安装差分包，请勿关闭");
             var result = await ctx.Tool(OpenWt.DeltaTool, ["apply", target, "--token", plan.Str("token"), .. source]);
-            open?.Fixes.Dispose();open = null; updates.Clear(); hints.Clear(); await Scan(); return OpenWt.Summary(result);
+            open?.Visits.Dispose(); open?.Fixes.Dispose();open = null; updates.Clear(); hints.Clear(); await Scan(); return OpenWt.Summary(result);
         }
     }
 }

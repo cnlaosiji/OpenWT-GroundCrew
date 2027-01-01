@@ -159,7 +159,7 @@ sealed partial class Shell
                     Require(next.Channel == "stable", "配置无效");
                     Atomic(CrewConfig, next);
                     if (next.Channel != crewPrefs.Channel) ResetCrew();
-                    crewPrefs = next; break;
+                    crewPrefs = next; if(!next.Auto) CancelPatchDiscovery(); break;
                 case "gc-discard":
                     if (phase is not ("ready" or "paused" or "retry")) return;
                     goto case "gc-check";

@@ -659,9 +659,20 @@ function openMods() {
     '</div>'
   );
 }
+// One list per live snapshot. Preserve decoded covers only while the row inputs match.
+const modLists = new WeakMap();
 function drawRows() {
   const rows = $('#localRows');
   if (!rows) return;
+  const stamp=JSON.stringify([category,query,filter,selectedMod,locked()]);
+  const previous=modLists.get(data);
+  if(previous?.stamp===stamp && previous.rows!==rows){
+    rows.replaceWith(previous.rows);
+    for(const k of ['onAll','offAll']){
+      const b=$('[data-action="'+k+'"]'); b.textContent=previous[k].text; b.disabled=previous[k].disabled;
+    }
+    return;
+  }
   const mods = nativeMods(),
     out = [];
   mods.forEach((m, i) => {
@@ -709,7 +720,7 @@ function drawRows() {
     out.push(
       '<article class="omod"><div class="oline">' +
         btn(
-          (m.cover ? '<img src="' + m.cover + '" alt="">' : ic('box')) +
+          (m.cover ? '<img loading="lazy" decoding="async" data-cover="'+i+'" alt="">' : ic('box')) +
             '<div><b>' +
             esc(m.name || m.id || m.source) +
             '</b><small>' +
@@ -748,6 +759,7 @@ function drawRows() {
         '</article>',
     );
   });
+  const saved={stamp,rows};
   const narrowed = !!(category || query || filter);
   for (const [a, t] of [
     ['onAll', narrowed ? '启用筛选项' : '全部启用'],
@@ -756,6 +768,7 @@ function drawRows() {
     const b = $('[data-action="' + a + '"]');
     b.textContent = t;
     b.disabled = !out.length || locked() || mods.some((m) => m.readOnly);
+    saved[a]={text:t,disabled:b.disabled};
   }
   rows.innerHTML =
     out.join('') ||
@@ -766,6 +779,8 @@ function drawRows() {
       '</b><small>可在任意页面拖入模组、补丁或升级包</small>' +
       btn('查看安装队列', 'queue') +
       '</div>';
+  modLists.set(data,saved);
+  for(const img of rows.querySelectorAll('[data-cover]')) img.src=mods[Number(img.dataset.cover)].cover;
 }
 function handleOpen(k) {
   const [cmd, id, arg] = k.split(':'),
@@ -810,7 +825,7 @@ function handleOpen(k) {
     if (cmd === 'gameSettings' && gameSection === 'hq') inspectHq();
     if (cmd === 'station' && !locked() && station().supported) post('st-refresh');
     if (cmd === 'patches' && o.fixes) post('fixStatus');
-    else if ((cmd === 'center' || cmd === 'patches') && !locked()) post('hubStatus');
+    else if (!locked() && ['center','patches','mods'].includes(cmd)) post(cmd==='mods'?'modsVisit':'hubVisit');
     return true;
   }
   const actions = {

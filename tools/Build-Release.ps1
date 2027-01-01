@@ -61,8 +61,8 @@ try{
  & $Dotnet @argList
  if($LASTEXITCODE){throw 'Release build failed'}
  $exe="$build/out/WOPLauncher.exe"
- if((Get-Item $exe).VersionInfo.FileVersion -ne '0.7.10.0'){throw 'Wrong version'}
- $expect=if($Beta){'0.7.10-beta'}else{'0.7.10'}
+ if((Get-Item $exe).VersionInfo.FileVersion -ne '0.7.11.0'){throw 'Wrong version'}
+ $expect=if($Beta){'0.7.11-beta'}else{'0.7.11'}
  if((Get-Item $exe).VersionInfo.ProductVersion -ne $expect){throw 'Wrong channel'}
  $page=Get-Content 'ui/generated.html' -Raw
  if($page -match 'data:image/(png|jpeg|avif|webp)|art-local|GC_ART_DIR'){throw 'Unexpected static game art'}

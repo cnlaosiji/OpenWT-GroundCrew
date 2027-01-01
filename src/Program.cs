@@ -100,7 +100,7 @@ sealed partial class Shell : Window
         Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(13, 19, 26));
         Content = web; Loaded += async (_, _) => await Init();
         Closing += (_, evt) => { if (writing) { evt.Cancel = true; return; } cts?.Cancel(); };
-        Closed += (_, _) => { mirror.Reset(); StopCrew(); open?.Fixes.Dispose(); prompt?.TrySetResult(-1); web.Dispose(); };
+        Closed += (_, _) => { mirror.Reset(); CancelPatchDiscovery(); StopCrew(); open?.Visits.Dispose(); open?.Fixes.Dispose(); prompt?.TrySetResult(-1); web.Dispose(); };
     }
     async Task Init()
     {
@@ -180,7 +180,7 @@ sealed partial class Shell : Window
         var previous = open;
         open = null; game = null; state = null; mods = []; launch = null;
         waitingStart = false; updates.Clear(); hints.Clear();
-        previous?.Fixes.Dispose();
+        previous?.Visits.Dispose(); previous?.Fixes.Dispose();
     }
     async Task InitialScan()
     {
@@ -211,7 +211,7 @@ sealed partial class Shell : Window
         var art=await Task.Run(()=>LocalArt.Load(selected,native));
         Send(new {type="local-art", root=selected, art.Images, art.Missing});
         if (native) { await ScanOpen(game); return; }
-        open?.Fixes.Dispose();open = null; Title = CrewUpdate.Title + (CrewUpdate.IsBeta ? "  ·  测试版" : "");
+        open?.Visits.Dispose(); open?.Fixes.Dispose();open = null; Title = CrewUpdate.Title + (CrewUpdate.IsBeta ? "  ·  测试版" : "");
         state = await Task.Run(game.Inspect);
         mods = [];
         if (state.Ready)
@@ -270,6 +270,8 @@ sealed partial class Shell : Window
         if (c.Action == "answer" && prompt != null && c.Id == question) { prompt.TrySetResult(int.Parse(c.Value!)); return; }
         if (c.Action == "cancel") { if (!writing) cts?.Cancel(); return; }
         if (busy || smokeResult != null && c.Action != "init") return;
+        if (c.Action is "folder" or "owDrop" or "hubOffline" or "fixOnline" or "fixForce" or "fixOffline" or "fixUndo" or "fixInstall" or "fixRecover" or "fixBuiltin")
+            CancelPatchDiscovery();
         busy = true; cts = new(); var token = cts.Token;
         string? message = null;
         bool replacingRoot = false;
@@ -292,6 +294,12 @@ sealed partial class Shell : Window
             }
             if (open != null && c.Action is not ("init" or "folder" or "rescan" or "settings"))
             {
+                if(c.Action is "hubVisit" or "modsVisit")
+                {
+                    if (!waitingStart && state is { Running:false, Recovery:false })
+                        await Visit(open,c.Action=="hubVisit");
+                    return;
+                }
                 writing = c.Action is not ("start" or "owGit" or "owGithubFile" or "fixForce" or "fixOnline" or "hubOnline" or "hubOffline" or "hubInstall" or "hubPatchInstall");
                 try { message = await OpenAction(c, drop ?? [], token); } finally { writing = false; }
                 if (IsLoaded) Display(message);
