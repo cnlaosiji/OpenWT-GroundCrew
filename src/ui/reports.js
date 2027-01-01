@@ -80,6 +80,8 @@ function askReport(d){
   const title=d.title, raw=cleanReport(d.details), options=d.buttons.length;
   if(options && raw.length<110 && !technical(raw) && /[一-龥]/.test(raw) && !/预览|回退|安装|启用|下载|恢复|替换|冲突|升级|卸载|撤销|更新|整理|修复|生效/.test(title))
     return '<div class="report">'+esc(raw)+'</div>';
+  if(title==='环境修复预览'||title==='撤回上次环境修复')
+    return reportBlock(raw.split('\n').slice(0,3).join('\n'),d);
   if(title==='完成卸载 · 陆战 AI'||title==='陆战 AI 卸载未完成')
     return reportBlock(raw.split('\n').slice(0,2).join('\n'),d);
   const info=briefLines(raw,true);
@@ -96,6 +98,11 @@ function askReport(d){
   }
   return reportBlock(shortReport(intro,'请展开高级信息核对。'),d);
 }
+function environmentReport(d){
+  pop(d.title,reportBlock(d.summary,d)+'<small data-diagnostic-result role="status">诊断日志仅保存在本机</small>',
+    (d.recovery?btn('恢复中断事务','envRecover','btn red'):d.canUndo?btn('撤回上次修复','owUndoEnv','btn'):'')+
+    btn('导出日志','diagnostic-export','btn')+btn('关闭','close','btn'));
+}
 function errorReport(d){
   const lines=cleanReport(d.message).split('\n');
   const heading=d.diagnostic?lines.shift():'';
@@ -104,7 +111,8 @@ function errorReport(d){
     [...new Set([reportIntro(d.message,true),...briefLines(d.message).split('\n')])].join('\n');
   const tips=d.diagnostic?'<small data-diagnostic-result role="status">日志仅保存到本机</small>':'';
   pop(title||'检查未完成',reportBlock(shortReport(intro,'原因尚未确定，请导出日志后反馈。'),d)+tips,
-    (d.diagnostic?btn(ic('down')+'导出日志','diagnostic-export','btn red'):'')+
+    (data.open&&d.diagnostic?btn('尝试修复环境','owRepairEnv','btn red'):'')+
+    (d.diagnostic?btn(ic('down')+'导出日志','diagnostic-export','btn'):'')+
     btn('反馈问题','report-launcher','btn')+btn('关闭','close','btn'));
 }
 function resultReport(d){

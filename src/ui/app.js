@@ -389,7 +389,8 @@ function modPage(lock) {
 function diagnosticPanel() {
   return '<section class="gc-diagnostics"><div><strong>启动诊断</strong>' +
     '<small data-diagnostic-result role="status">最近一次检查或启动 · 脱敏后仅保存到本地</small></div>' +
-    btn(ic('down') + '导出日志', 'diagnostic-export', 'btn') + '</section>';
+    btn(ic('down') + '导出日志', 'diagnostic-export', 'btn') + '</section>' +
+    (data.open?'<section class="gc-diagnostics"><div><strong>陆战 AI 与模组</strong><small style="display:block;margin-top:.35em">先预览，确认后修复。可撤回上次修复。</small></div>'+btn('尝试修复环境','owRepairEnv','btn red')+'</section>':'');
 }
 function launcherDisclaimer() {
   return (
@@ -470,6 +471,11 @@ document.addEventListener('click', (e) => {
     return;
   }
   if (visiting && !Object.hasOwn(opages,k) && k!=='close') {show('正在刷新本地状态，请稍候');return}
+  if(data.open&&['owRepairEnv','owUndoEnv','envRecover'].includes(k)){
+    if(busy)return;
+    if(dlg.open)dlg.close();
+    post(k==='envRecover'?'owRecover':k);return;
+  }
   if (k === 'diagnostic-export') {
     const status = dlg.querySelector('[data-diagnostic-result]');
     if (status) status.textContent = busy ? '正在处理其他任务，请稍后导出。' : '请选择保存位置…';
@@ -620,6 +626,7 @@ bridge.addEventListener('message', ({ data: d }) => {
   data = d;
   render();
   if (localArt?.missing?.length) show('原图缺失或不匹配 · ' + localArt.missing.length + ' 张');
+  if(d.environment){environmentReport(d.environment);return}
   if(d.reportId && d.message && !dlg.open)resultReport(d);
   else if (d.message) show(cleanReport(d.message));
 });

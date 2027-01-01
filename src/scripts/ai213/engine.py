@@ -916,6 +916,325 @@ def cleanup_plan(root,before):
     return after,proof
 
 
+# 082. A dedicated repair never changes package bytes, user options or patch files.
+ENV_OPS=('diagnose','preview-repair','repair','preview-undo-repair','undo-repair')
+ENV_PATHS=(PKG,CONFIG,REG,HELP,COMP,ROSTER,RECEIPT)
+LAST=STORE+'/last-environment.json'
+RID=OWNER+'.script.policy'
+def guarded_bytes(p,limit=16<<20):
+    b=read(p,limit)
+    if b is not None:assert_file(p)
+    return b
+
+def reverse_213(data):
+    need(sha(data)==PIN['roster']['after'],'配车版本不匹配')
+    edits=json.loads(read(HERE/'roster.delta.json'))[ROSTER]['edits']
+    old=(b'',b'',b'                opening = draw.choose(openings, lambda n: openings[n][1])')
+    for (i,j,v),prev in zip(edits,old,strict=True):
+        v=v.encode()
+        need(j-i==len(prev) and data[i:i+len(v)]==v,'配车增量不匹配')
+        data=data[:i]+prev+data[i+len(v):]
+    need(sha(data)==PIN['roster']['before'],'配车原件不匹配')
+    return data
+
+def env_history(root,raw,stock,paired,issues,full,level):
+    receipt=raw[RECEIPT]
+    proof=[]
+    if receipt is None:issues.append('receipt_absent')
+    else:
+        try:
+            r=strict_object(receipt)
+            need(receipt==encoded(r) and set(r)-{'modeProof'}=={'version','buildId','root','installed','before','id'} and
+                 r['version']==VERSION and r['buildId']==BUILD and same_root(r['root'],root) and
+                 set(r['installed'])==set(PATHS) and set(r['before'])==set(LIVE) and
+                 classify(r['installed'])=='paired' and classify(r['before'])=='clean' and r['before'][RECEIPT] is None and
+                 r['installed'][COMP]==sha(paired) and r['before'][COMP]==sha(stock) and
+                 all(re.fullmatch('[0-9a-f]{64}',r['installed'][n]) for n in (REG,CONFIG)),'安装回执与配套不匹配')
+            need(all(re.fullmatch('[0-9a-f]{64}',r['installed'][k]) for k in (CONFIG,REG)) and
+                 all(r['before'][k] is None or re.fullmatch('[0-9a-f]{64}',r['before'][k]) for k in (CONFIG,REG)),'配置证据格式不符')
+            folder=tid_dir(root,r['id'])
+        except Exception:raise PairError('env_receipt','安装回执存在但与本次配套不匹配，已保留。')
+        blob=guarded_bytes(folder/'intent.json',8192)
+        if blob is None:issues.append('intent_absent')
+        else:
+            stamp={'modeProof':r['modeProof']} if 'modeProof' in r else {}
+            try:
+                intent=strict_object(blob)
+                need(type(intent)==dict,'事务记录格式异常')
+            except Exception:raise PairError('env_intent','安装事务记录格式异常')
+            if not (encoded(intent)==blob and intent.get('notice') in (None,*NOTICE_PINS) and
+                    {k:v for k,v in intent.items() if k!='notice'}==dict(**stamp,owner='groundcrew/wop.fc',
+                    root=r['root'],build=BUILD,version=VERSION,id=r['id'],operation='install',
+                    before=r['before'],after={**r['installed'],RECEIPT:sha(receipt)})):
+                raise PairError('env_intent','原安装事务记录受损，未改动。')
+        proof.append(digest(blob))
+        for i,n in enumerate(LIVE):
+            b=guarded_bytes(folder/str(i))
+            proof.append(digest(b))
+            if b is None and r['before'][n] is not None:
+                if 'backup_absent' not in issues:issues.append('backup_absent')
+            elif digest(b)!=r['before'][n]:raise PairError('env_backup','原安装备份摘要不符，未改动。')
+    absent=set(issues)&{'receipt_absent','intent_absent','backup_absent'}
+    if absent and not (full and level==16):
+        why='主包仍在，请先在原生管理器确认并卸载陆战 AI，再重新诊断。' if raw[PKG] else '需要正式 0.1.8 和完整匹配的三项 AI 核心。'
+        raise PairError('env_receipt' if not receipt else 'env_intent' if 'intent_absent' in absent else 'env_backup','安装证据缺失。'+why)
+    return proof,bool(absent)
+
+def env_native(root,raw,after,issues):
+    import mod_manager as mgr
+    gone=after[PKG] is None
+    src=mgr.sources_for(root)
+    if gone and raw[PKG] is not None:src.pop(MOD,None)
+    if any(n.casefold() in (OWNER,MOD) and (gone or n!=MOD) for n in src):
+        raise PairError('env_package','存在同名模组，请先在原生管理器核实。')
+    cfg0,reg0=raw[CONFIG],raw[REG]
+    try:
+        cfg=strict_object(cfg0) if cfg0 and cfg0.strip() else {}
+        blank=cfg=={}
+        if blank:
+            cfg={'apiVersion':1,'enabled':{}}
+            if not gone:
+                receipt=strict_object(raw[RECEIPT])
+                need(digest(reg0)==receipt['installed'][REG],'无法还原原始开关')
+                cfg['enabled'][OWNER]=active(strict_object(reg0))
+                need(sha(encoded(cfg))==receipt['installed'][CONFIG],'无法确定配置')
+                after[CONFIG]=encoded(cfg)
+        need(type(cfg)==dict and same_json(cfg,mgr.loader._validate_config(json.loads(encoded(cfg)))) and
+             not set(cfg)-{'apiVersion','enabled','loadOrder','compatMode','presets','conflictResolutions'},'配置格式异常')
+        if OWNER in cfg['enabled'] or OWNER in cfg.get('loadOrder',[]):issues.append('ai_switch')
+        if gone and 'ai_switch' in issues:
+            cfg['enabled'].pop(OWNER,None)
+            if 'loadOrder' in cfg:cfg['loadOrder']=[n for n in cfg['loadOrder'] if n!=OWNER]
+            after[CONFIG]=encoded(cfg)
+        elif blank and cfg0 is not None:after[CONFIG]=encoded(cfg)
+        if not gone:need(type(cfg['enabled'].get(OWNER))==bool,'缺少原生开关')
+        validate_options(root)
+    except Exception:raise PairError('env_config','原生配置不完整或开关不明确，请在原生管理器核实。')
+    reg=strict_object(reg0) if reg0 and reg0.strip() else {}
+    need(type(reg)==dict,'注册表类型异常')
+    if reg:
+        need(reg.get('apiVersion')==1 and type(reg.get('loaded'))==list and type(reg.get('report'))==list
+             and all(type(k)==str for k in reg['loaded']) and all(type(row)==dict and type(row.get('id'))==str for row in reg['report']),
+             '注册表格式异常')
+        if gone:
+            for row in reg['report']:
+                if row['id']==OWNER:
+                    need((row.get('missing') is True and row.get('source')==OWNER and row.get('enabled') is False)
+                         or (row.get('source')==MOD and row.get('version')==VERSION),'AI 登记身份不符')
+    miss=reg.get('missingResources',{})
+    if RID not in miss and RID not in reg.get('resources',{}):issues.append('policy_absent')
+    if len(miss.keys()-{RID}):issues.append('other_history')
+    if RID in miss:
+        previous_view({**reg,'report':[]},OWNER)
+        issues.append('ai_history')
+    if any(v.get('owner')==OWNER and k!=RID for k,v in miss.items()):raise PairError('env_library','发现非预期 AI 历史登记。')
+    if gone and RID in reg.get('resources',{}):
+        previous_view({'report':[],'missingResources':{RID:reg['resources'][RID]}},OWNER)
+    need(not os.path.lexists(root/'work/mod-runtime/assets'),'存在旧挂载资源')
+    doc,rows,_=mgr.preview(root,sources=src,settings=cfg,isolated=True)
+    verify_preview(mgr,doc,rows)
+    if blank and any(r.get('id')!=OWNER for r in rows):
+        raise PairError('env_config','缺少其他模组的原始开关，请先在原生管理器核实。')
+    old_rows={r.get('id'):r for r in reg.get('report',[]) if not r.get('missing')}
+    for row in rows:
+        key=row.get('id')
+        if key==OWNER or key in cfg['enabled']:continue
+        if row.get('enabled') and old_rows.get(key,{}).get('enabled') is not True:
+            raise PairError('env_config','无法确定其他模组开关，请先在原生管理器核实。')
+    owners=[r for r in rows if str(r.get('id')).casefold()==OWNER]
+    need(not doc['conflicts'] and not any(r.get('missing') for r in rows) and
+         (not owners and not active(doc) if gone else len(owners)==1 and owners[0]['source']==MOD and
+          owners[0]['version']==VERSION and active(doc)==cfg['enabled'][OWNER]),'原生模组冲突、缺失或仍有 AI')
+    # Carry only inert history. Live declarations are always regenerated by the SDK.
+    for rid,item in (miss|reg.get('resources',{})).items():
+        if rid==RID or rid in doc['resources'] or rid in doc['missingResources'] or item.get('owner')=='core':continue
+        need(item.get('id')==rid and item.get('owner')!=OWNER and not doc['reverse'].get(rid),'历史资源不匹配')
+        doc['missingResources'][rid]=item
+    if not gone and not blank and reg and not same_json(doc,reg):
+        raise PairError('env_library','主包仍在但原生登记有其他差异，请先在原生管理器核实。')
+    if not same_json(doc,reg):
+        issues.append('registry_stale')
+        need(not set(reg)-set(doc)-{'modSettings','scripts','hybridDrive','aiDoctrine','gameplay','scriptFiles','scriptOwners','activation','ecsScripts','archiveOverrides','assets'},'注册表存在未知字段')
+        after[REG]=encoded(doc)
+        need(len(after[REG])<=4<<20,'注册表过大')
+    return sorted((k,mgr.digest(v)) for k,v in src.items())
+
+def env_plan(root,raw,issues):
+    level=split_composer(raw[COMP])[1]
+    patch=read(root/(FIXSTORE+'installed.json'))
+    need((level==16 and patch and strict_object(patch)['version']=='0.1.8') or (not level and not patch),'需要正式 0.1.8 或原版')
+    for n,label in ((PKG,'package'),(CONFIG,'config'),(REG,'registry')):
+        if raw[n] is None:issues.append(label+'_absent')
+        elif n!=PKG and raw[n].strip() in (b'',b'{}'):issues.append(label+'_empty')
+    if not (root/'Mod').exists():issues.append('mod_absent')
+    if raw[PKG] is not None and digest(raw[PKG])!=PIN['artifacts'][MOD]:
+        raise PairError('env_package','主包不是受支持的 2.1.3，请核对配套版本。')
+    plain,_=split_composer(raw[COMP])
+    stock=apply_bridge(stock_composer(plain,'paired'),level) if sha(plain)!=STOCK else raw[COMP]
+    paired=apply_bridge(composer(split_composer(stock)[0]),level)
+    if raw[COMP]==stock:issues.append('composer_stock')
+    if raw[HELP] is None:issues.append('helper_absent')
+    if digest(raw[ROSTER])==PIN['roster']['before']:issues.append('roster_stock')
+    if raw[RECEIPT] is None and raw[PKG] is None and {'composer_stock','helper_absent','roster_stock'}<=set(issues):
+        return 'env_clean',raw,[]
+    full=raw[COMP]==paired and digest(raw[HELP])==PIN['helper'] and digest(raw[ROSTER])==PIN['roster']['after']
+    if not (raw[COMP] in (stock,paired) and digest(raw[HELP]) in (None,PIN['helper']) and
+            digest(raw[ROSTER]) in (PIN['roster']['before'],PIN['roster']['after']) and (full or raw[PKG] is None)):
+        raise PairError('env_core','核心文件未知或不完整，未改动。')
+    proof,baseline=env_history(root,raw,stock,paired,issues,full,level)
+    after=dict(raw)
+    if raw[PKG] is None or baseline:
+        after[PKG]=None
+        roster=raw[ROSTER]
+        if 'roster_stock' not in issues:
+            roster=reverse_213(roster)
+            need(roster_bytes(roster)==raw[ROSTER],'配车还原不匹配')
+        after.update({COMP:stock,HELP:None,ROSTER:roster,RECEIPT:None})
+        need(classify(hashes(after))=='clean','无法恢复原版')
+    try:proof.append(env_native(root,raw,after,issues))
+    except PairError:raise
+    except Exception:raise PairError('env_library','原生清单、历史资源或模组状态不一致。')
+    return ('env_intact' if after==raw else 'env_quarantine' if baseline and raw[PKG] else 'env_registry' if raw[PKG] else 'env_baseline' if baseline else 'env_orphan'),after,proof
+
+
+ENV_TEXT={'env_clean':'未发现陆战 AI 配套残留。','env_intact':'AI 登记完整，无需写入。',
+ 'env_orphan':'撤回已卸载 AI 的配套核心并同步原生登记，保留其他模组和设置。',
+ 'env_baseline':'安装证据缺失。按已验证的 0.1.8 基线恢复 AI 配套，保留其他模组和设置。',
+ 'env_quarantine':'安装证据缺失。备份并移出已核实的 2.1.3 主包，恢复 0.1.8 核心并同步登记。可重新安装 AI。',
+ 'env_registry':'主包和核心完整，按当前原生配置重新生成登记。',
+ 'env_undo':'恢复上次环境修复前的文件，可能再次无法启动。'}
+
+def env_stamp(root,raw,after,proof):
+    return sha(encoded([str(root),BUILD,VERSION,mode_proof(),protected(root),hashes(raw),hashes(after),proof]))
+
+def env_load(root,marker,undo=False):
+    rec=strict_object(marker)
+    need(marker==encoded(rec) and rec['owner']=='groundcrew/wop.fc' and rec['version']==VERSION and
+         rec['build']==BUILD and rec['root']==str(root) and rec['operation'] in ('repair','undo-repair') and
+         (not undo or rec['operation']=='repair'),'无可用修复记录')
+    folder=tid_dir(root,rec['id'])
+    need(guarded_bytes(folder/'intent.json',8192)==marker,'修复记录不一致')
+    raw={n:guarded_bytes(folder/str(i)) for i,n in enumerate(LIVE)}
+    need(hashes(raw)==rec['before'],'修复备份损坏')
+    reason,after,proof=env_plan(root,raw,[])
+    for i,n in enumerate(LIVE):
+        if after[n]!=raw[n] and after[n] is not None:
+            need(guarded_bytes(folder/('post-'+str(i)))==after[n],'修复结果备份已变化')
+    need(raw!=after and hashes(after)==rec['after'] and rec['stamp']==env_stamp(root,raw,after,proof),'修复后环境已变化')
+    return raw,after,rec
+
+def env_restore(root,marker):
+    raw,after,rec=env_load(root,marker)
+    if rec['operation']=='undo-repair':raw,after=after,raw
+    now=local_files(root)
+    need(all(now[n] in (raw[n],after[n]) for n in LIVE),'检测到其他更改，保留现场')
+    for n in reversed(ENV_PATHS):
+        if now[n]!=raw[n]:
+            need(guarded_bytes(root/n)==now[n],'恢复期间发生变化')
+            atomic(root/n,raw[n])
+    need(local_files(root)==raw,'恢复校验失败')
+    protected(root)
+    release(root,marker)
+    return 'restored-before-'+rec['operation']
+
+def env_write(root,op,raw,after,stamp,last,fault):
+    original,target=(raw,after) if op=='repair' else (after,raw)
+    tid=uuid.uuid4().hex
+    folder=tid_dir(root,tid)
+    folder.mkdir(parents=True)
+    marker=encoded(dict(owner='groundcrew/wop.fc',root=str(root),build=BUILD,version=VERSION,id=tid,
+                        operation=op,before=hashes(raw),after=hashes(after),stamp=stamp))
+    for i,n in enumerate(LIVE):
+        if raw[n] is not None:atomic(folder/str(i),raw[n])
+        if after[n]!=raw[n] and after[n] is not None:
+            atomic(folder/('post-'+str(i)),after[n])
+            need(guarded_bytes(folder/('post-'+str(i)))==after[n],'目标备份异常')
+    atomic(folder/'intent.json',marker)
+    idle(root)
+    need(guarded_bytes(root/LAST,8192)==last and local_files(root)==original,'环境已变化')
+    atomic(folder/'pending.lock',marker)
+    os.rename(folder/'pending.lock',root/LOCK)
+    try:
+        idle(root)
+        verify_mode(root)
+        env_load(root,marker)
+        need(local_files(root)==original,'环境已变化')
+        for n in ENV_PATHS:
+            if original[n]==target[n]:continue
+            need(guarded_bytes(root/n)==original[n],'提交期间文件发生变化')
+            atomic(root/n,target[n])
+            if fault:fault(n)
+        protected(root)
+        if op=='repair':
+            import mod_manager as mgr
+            check_current(root,mgr,target)
+        env_load(root,marker)
+        idle(root)
+        need(local_files(root)==target and guarded_bytes(root/LAST,8192)==last and guarded_bytes(root/LOCK,8192)==marker,'提交状态变化')
+        os.replace(root/LOCK,root/LAST)
+    except BaseException:
+        env_restore(root,marker)
+        raise
+    return STORE+'/'+tid
+
+def env_dispatch(root,op,token=None,fault=None):
+    issues=[]
+    out=dict(ok=True,id=OWNER,state=op,version=VERSION,buildId=BUILD,issues=issues,changed=[],canRepair=False,canUndo=False)
+    category='env_host'
+    try:
+        root=check_path(Path(root).absolute())
+        need(root==root.resolve(),'路径异常')
+        category='env_lock'
+        idle(root)
+        need(not os.path.lexists(root/LOCK),'存在未完成事务，请先恢复。')
+        category='env_host'
+        host(root)
+        import mod_transaction
+        with mod_transaction.locked(root):
+            idle(root)
+            need(not os.path.lexists(root/LOCK),'存在未完成事务')
+            category='env_core'
+            current=local_files(root)
+            category='env_evidence'
+            last=guarded_bytes(root/LAST,8192)
+            undo=None
+            if last:
+                try:
+                    u=env_load(root,last,True)
+                    if current==u[1]:undo=u
+                except Exception:pass
+            out['canUndo']=undo is not None
+            if op.endswith('undo-repair'):
+                category='env_stale'
+                need(undo is not None,'没有可撤回的修复，或修复后文件已变化。')
+                raw,after,rec=undo
+                reason,stamp='env_undo',rec['stamp']
+            else:
+                raw=current
+                category='env_core'
+                reason,after,proof=env_plan(root,raw,issues)
+                stamp=env_stamp(root,raw,after,proof)
+                out['canRepair']=after!=raw
+            out.update(reasonCode=reason,code=reason,message=ENV_TEXT[reason],changed=[n for n in ENV_PATHS if raw[n]!=after[n]])
+            if op=='diagnose':return out
+            category='env_stale'
+            need(raw!=after,'没有需要执行的修复。')
+            action=op.removeprefix('preview-')
+            key=sha(encoded([action,stamp,digest(last)]))
+            if action!=op:return dict(out,token=key)
+            need(token==key,'预览已过期，请重新检查。')
+            backup=env_write(root,action,raw,after,stamp,last,fault)
+            return dict(out,result='applied',backup=backup)
+    except Exception as e:
+        if isinstance(e,PairError):category=e.code if e.code.startswith('env_') else 'env_library'
+        msg='无法安全读取或校验配套文件，请保留现场。'
+        if '合成器' in str(e):category='env_core'
+        msg={'env_receipt':'配套回执缺失或不匹配。','env_backup':'原安装备份不匹配。','env_intent':'安装事务记录不匹配。',
+             'env_library':'原生清单或资源异常，请在原生管理器核对。','env_config':'无法确认原有设置，请先在原生管理器检查开关。',
+             'env_core':'核心文件未知或不完整。','env_lock':'存在占用或未完成事务。','env_stale':'预览或备份已变化，请重新检查。',
+             'env_package':'主包版本或路径不符。'}.get(category,msg)
+        return dict(out,ok=op=='diagnose',canRepair=False,reasonCode=category,code=category,errorCode=category,message=msg[:220],error=msg[:220])
+
 def release(root,marker):
     path=root/LOCK
     need(read(path)==marker,'锁已变化，保留现场')
@@ -925,6 +1244,9 @@ def recover(root):
     marker=read(root/LOCK,8192)
     if marker is None:return 'nothing-to-recover'
     rec=json.loads(marker)
+    if rec.get("operation") in ("repair","undo-repair"):
+        assert_file(root/LOCK)
+        return env_restore(root,marker)
     need(rec.get('owner')=='groundcrew/wop.fc' and same_root(rec.get('root'),root)
          and rec.get('build')==BUILD and rec.get('version') in PAIRED.values()
          and rec.get('operation') in ('install','rollback','cleanup'),'非本工具的更新锁')
@@ -1395,13 +1717,14 @@ def main():
     import contextlib
     try:
         cli=Parser(allow_abbrev=False)
-        cli.add_argument('action',choices=['status','prelaunch','preflight','install','preview-rollback','rollback','recover','preview-cleanup','cleanup'])
+        cli.add_argument('action',choices=['status','prelaunch','preflight','install','preview-rollback','rollback','recover','preview-cleanup','cleanup',*ENV_OPS])
         cli.add_argument('--root',type=Path,required=True)
         cli.add_argument('--packages',type=Path,default=HERE.parent/'delivery')
         cli.add_argument('--token')
         args=cli.parse_args()
         with contextlib.redirect_stdout(sys.stderr):
-            if args.action in ('status','prelaunch'):
+            if args.action in ENV_OPS:result=env_dispatch(args.root,args.action,args.token)
+            elif args.action in ('status','prelaunch'):
                 result=inspect_status(args.root)
                 result['reasonCode']=reason_for(result)
                 if args.action=='prelaunch':

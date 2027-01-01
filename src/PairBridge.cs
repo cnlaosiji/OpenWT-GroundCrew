@@ -26,13 +26,16 @@ static class PairBridge
 
     public static async Task<JsonObject> Run(OpenWt ctx, string op, string? packages = null, string? token = null, Offer? trialOffer = null, LaunchDiagnostics? diagnostic = null)
     {
-        Require(op is "status" or "prelaunch" or "preflight" or "install" or "preview-rollback" or "rollback" or "recover" or "preview-cleanup" or "cleanup", "无效的配套操作");
+        bool env=op is "diagnose" or "preview-repair" or "repair" or "preview-undo-repair" or "undo-repair";
+        if(env)Require(packages==null && trialOffer==null && diagnostic==null &&
+            (op is "repair" or "undo-repair" ? Sha(token) : token==null),"无效的环境修复请求。");
+        Require(env || op is "status" or "prelaunch" or "preflight" or "install" or "preview-rollback" or "rollback" or "recover" or "preview-cleanup" or "cleanup", "无效的配套操作");
         if (op == "recover") Require(Recovery(ctx), "未发现属于本程序的火控事务");
         ctx.Available(op == "recover");
         var installing = op is "preflight" or "install";
-        bool trial = installing ? trialOffer != null : op=="recover"
+        bool trial = env || (installing ? trialOffer != null : op=="recover"
             ? Parse<JsonObject>(TextFile(ctx.At("work/release-263.lock"),8192)).Str("version") is TrialAi.Version or "2.1.1" or "2.1.2"
-            : TrialAi.Current(ctx);
+            : TrialAi.Current(ctx));
         Require(trialOffer==null || installing && TrialAi.Supports(trialOffer),"测试版安装参数无效。");
         var cleanup=op is "preview-cleanup" or "cleanup";
         if(cleanup){
@@ -50,7 +53,7 @@ static class PairBridge
                 if (ExistingPair.Present(ctx)) Require(TrialAi.Prior(ExistingPair.Validate(ctx).Str("version")),ExistingPair.Message);
             }
             else if(cleanup) ExistingPair.RequireCleanupIdentity(ctx);
-            else if (op!="recover")
+            else if (!env && op!="recover")
             {
                 if(diagnostic!=null) diagnostic.Part=LaunchDiagnostics.PairPart.Identity;
                 var checkedVersion=TrialAi.VerifyCurrent(ctx);
@@ -77,6 +80,8 @@ static class PairBridge
                 var f = new FileStream(dst, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read);
                 files.Add(f); Fixes.StageHelper(name,source,f,verified); f.Flush(true);
             }
+            using var manager=env?File.OpenRead(ctx.At(OpenWt.ModTool)):null;
+            if(env)Require(Convert.ToHexStringLower(SHA256.HashData(manager!))==ExistingPair.ManagerSha,"原生模组工具未通过核验。");
             using var runtime=File.OpenRead(ctx.At("runtime/python/python.exe"));
             if (trial) Require(Convert.ToHexStringLower(SHA256.HashData(runtime))==TrialAi.Python,"陆战 AI 运行环境已变化。");
             ctx.Available(op=="recover");
@@ -101,6 +106,14 @@ static class PairBridge
             if(diagnostic!=null) diagnostic.Part=LaunchDiagnostics.PairPart.ServiceResult;
             Require(output.Length > 0, "配套工具未返回结果 " + error[..Math.Min(error.Length, 360)]);
             var result = Parse<JsonObject>(output);
+            if(env){
+                if(process.ExitCode!=0 || !result.Flag("ok"))throw new EnvRefusal(result.Str("reasonCode"));
+                Require(result.Str("state")==op && result.Str("id")==SignedIndex.Fire && result.Str("version")==TrialAi.Version && result.Str("buildId")==Standalone.Target,"环境检查响应不匹配。");
+                if(op is "preview-repair" or "preview-undo-repair")
+                    Require(Sha(result.Str("token")) && result["changed"] is JsonArray {Count:>0},"环境预览不完整。");
+                if(op is "repair" or "undo-repair")Require(result.Str("result")=="applied","修复结果未核实。");
+                return result;
+            }
             diagnostic?.ServiceResult(result);
             if (op != "status") Require(process.ExitCode == 0 && result.Flag("ok"), result.Str("error") + " " + result.Str("message"));
             if(cleanup){

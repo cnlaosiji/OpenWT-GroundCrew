@@ -32,7 +32,7 @@ sealed partial class Shell
                 Reply(false,"请选择游戏目录以外的位置。");return;
             }
             if(ctx.OfficialBusy){Reply(false,"游戏或启动器正忙，请稍后导出。");return;}
-            var text=diag.Render();
+            var text=diag.Render()+ctx.EnvironmentLog();
             writing=true;
             await Task.Run(()=>LaunchDiagnostics.SaveNew(path,text));
             Reply(true,diag.HasLog?"脱敏日志已保存到所选位置。":diag.SourceStatus+"，已保存诊断摘要。");

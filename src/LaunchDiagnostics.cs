@@ -168,6 +168,7 @@ sealed partial class LaunchDiagnostics
         catch(FileNotFoundException){}catch(DirectoryNotFoundException){}
         catch(Exception e) when(e is not OutOfMemoryException){source=Source.Unreadable;}
     }
+    string[] missingPairFiles=[];
     internal bool Recognized {get;set;}
     internal string Complete(int code,bool hadClient=false,bool noClient=false)
     {
@@ -200,6 +201,13 @@ sealed partial class LaunchDiagnostics
         if(ex is Fixes.Refusal { BaselineDetail: { } detail })
             first=new("patch-baseline",detail,"处理后请在「游戏版本补丁」刷新本地状态。");
         first??=Known(ex.Message);
+        if(Stage==Phase.Pair){
+            missingPairFiles=EnvironmentCheck.Missing(root);
+            if((first?.Code=="missing" || Part==PairPart.Identity && first?.Code is (null or "pair")) && missingPairFiles.Length>0){
+                var item=missingPairFiles.FirstOrDefault(p=>p is EnvironmentCheck.Receipt or EnvironmentCheck.Intent or EnvironmentCheck.Registry)??missingPairFiles[0];
+                first=new("pair-missing","检查时未找到 "+EnvironmentCheck.Label(item)+"。","点「尝试修复环境」核对其他文件。");
+            }
+        }
         if(Stage==Phase.Pair && (first==null || first.Code is "pair" or "patch")) first=PairFailure(ex);
         if(first==null && Stage==Phase.Patch)first=new("patch-check","综合补丁未通过启动前检查，具体原因尚未确定。","请到「游戏版本补丁」刷新状态，核对安装记录。");
         return Message();
@@ -246,6 +254,7 @@ sealed partial class LaunchDiagnostics
         if(loggedAt.HasValue||mode!=Mode.History)sb.AppendLine("检查时间  "+(loggedAt??began).ToString("yyyy-MM-dd HH:mm:ss zzz"));
         sb.AppendLine("阶段  "+StageName);
         if(Stage==Phase.Pair) { sb.AppendLine(Versions); sb.AppendLine(PairSummary); }
+        foreach(var item in missingPairFiles)sb.AppendLine("检查时未找到 "+item);
         sb.AppendLine("结果  "+result);
         if(exit.HasValue)sb.AppendLine("退出码  "+exit.Value);
         if(missingClient)sb.AppendLine("未检测到客户端启动");

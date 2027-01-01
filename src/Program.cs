@@ -162,17 +162,20 @@ sealed partial class Shell : Window
         if (smokeResult != null) { File.WriteAllText(smokeResult, e.ToString()); Close(); return; }
         if (open != null) message = OpenWt.Diagnostic(message);
         message=Reports.Clean(message);
-        var raw=Reports.Clean(e.ToString());
+        var raw=e is LaunchProblem && open?.Recent is {} recent
+            ? recent.Render()+open.EnvironmentLog() : Reports.Clean(e.ToString());
         var details=raw.Contains(message,StringComparison.Ordinal)?raw:message+"\n"+raw;
         Send(new { type = "error", message, diagnostic=e is LaunchProblem,details,reportId=RegisterReport(details) });
     }
     void Display(string? message = null,string? operation=null)
     {
+        var report=operation is "owRepairEnv" or "owUndoEnv"?open?.RepairReport:null;
+        var environment=report==null?null:new {report.Title,report.Summary,report.Details,report.CanUndo,report.Recovery,reportId=RegisterReport(report.Details)};
         externalClient = launch == null && open != null && state?.Running == true && OpenLaunch.ClientActive(open.Root);
         message=message==null?null:Reports.Clean(message);
         var reportId=message!=null && (message.Length>88 || message.Contains('\n') ||
             operation is "owInstall" or "owUninstall" or "hubInstall" or "hubPatchInstall" or "fixInstall" or "fixUndo" or "fixRecover" or "owRecover" or "fixOnline" or "fixForce" or "fixOffline" or "fixBuiltin" or "owDelta" or "hubRollback") ? RegisterReport(message):null;
-        Send(new { type = "state", operation, reportId, crew = CrewView(), open = open?.Snapshot(), state, mods, updates, hints,
+        Send(new { type = "state", operation, environment, reportId, crew = CrewView(), open = open?.Snapshot(), state, mods, updates, hints,
             prefs.Source, prefs.CheckMods, message, waitingStart = waitingStart || launch is {Active:false}, launch, externalClient });
     }
     internal static IEnumerable<string> StartupRoots(string? saved, string local)
@@ -246,6 +249,10 @@ sealed partial class Shell : Window
         {
             var reason=refreshingMods?"正在刷新模组":"正在处理其他操作";
             Send(new{type="drop-rejected",message=reason+(c.Action=="owDrop"?"，请稍后再拖入":"，请稍后再添加")});
+            return;
+        }
+        if(c.Action is "owRepairEnv" or "owUndoEnv" && (busy || writing || phase=="arming")){
+            Send(new{type="drop-rejected",message="正在处理其他操作，请稍后检查环境"});
             return;
         }
         if (phase == "arming") return;

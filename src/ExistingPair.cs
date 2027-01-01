@@ -4,6 +4,7 @@ namespace Wop;
 // Identification only. No private policy, adapter, package or distribution URL.
 static class ExistingPair
 {
+    internal const string ManagerSha="b47470be3ee67bcfca2c9ba265682f9bdcc9c0e4c42b2d59dad14810c22d6ec2";
     internal const string Message = "已保留现有陆战 AI 配套。请用原配套启动器管理。";
     const string Receipt="work/groundcrew-wop.fc/installed.json", Mod="Mod/wop.fc.zip",
         Helper="core/wop_firecontrol.py", Lineup="backend/task_actor_roster.py", Composer="core/session_composer.py";
@@ -71,7 +72,7 @@ static class ExistingPair
             Require(ver==TrialAi.Version && rec["installed"].Str(Mod)==pins.Mod && after.Str(Mod)==pins.Mod && MissingTrial(ctx),Invalid);
         else Pin(Mod,pins.Mod);
         Pin(Helper,pins.Helper);Pin(Lineup,pins.Lineup,ver!="2.0.1");
-        Pin(OpenWt.ModTool,"b47470be3ee67bcfca2c9ba265682f9bdcc9c0e4c42b2d59dad14810c22d6ec2",false);
+        Pin(OpenWt.ModTool,ManagerSha,false);
         Pin("runtime/python/python.exe","3adbbf2af609e206e3ca18cd55fc7c4b52f5c8bb8218dd99fd5a9e50d7a193cd",false);
         static bool Paired(string? h)=>h is "a451e0dda1d6225e5c550f8f7ef98f7466305c060be04b7f841b02788588917d" or "ffecb6d013d3a6536edd7f011a837b6134d03e7d27e30759b02b6d5dc3fe1aba" or "a2ed6664c869732c5a38049078db9c6e8d1b28b996c69723e94bfb1fc872572d" or "87aab97811d7b0cf09c50271fdebbf65733b2a88c978af75cdea25ae185ee763";
         Require(Paired(Fingerprint(ctx,Composer)) && Paired(after.Str(Composer)) && after.Str(Composer)==rec["installed"].Str(Composer),Invalid);

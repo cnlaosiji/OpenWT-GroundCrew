@@ -134,6 +134,11 @@ sealed partial class Shell
     async Task<string?> OpenAction(Command c, string[] dropped, CancellationToken token)
     {
         var ctx = open!;
+        if(c.Action is "owRepairEnv" or "owUndoEnv"){
+            Require(c.Id==null && c.Value==null && !c.On && dropped.Length==0,"修复操作不接收文件或参数。");
+            await RepairEnvironment(ctx,c.Action=="owUndoEnv",token);
+            return null;
+        }
         if(c.Action=="owCleanupAi")
         {
             Require(c.Id==null && c.Value==null && !c.On,"无效的卸载请求。");

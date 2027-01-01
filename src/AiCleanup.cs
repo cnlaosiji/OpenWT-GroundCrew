@@ -9,6 +9,7 @@ sealed partial class OpenWt
     public async Task<JsonObject?> ProbeCleanup(bool explicitRequest=false)
     {
         CleanupAvailable=false;
+        CleanupFailure=null;
         try
         {
             if(!ExistingPair.MissingTrial(this))return null;
@@ -16,7 +17,11 @@ sealed partial class OpenWt
             CleanupAvailable=true;
             return plan;
         }
-        catch(Exception) when(!explicitRequest) { return null; }
+        catch(Exception ex) when(ex is not OutOfMemoryException) {
+            CleanupFailure=EnvironmentCheck.Failure(ex,"配套卸载预检");
+            if(explicitRequest)throw new IOException(CleanupFailure);
+            return null;
+        }
     }
 
     public async Task<string?> CompleteAiRemoval(bool direct,
@@ -58,7 +63,10 @@ sealed partial class Shell
         if(!direct)
         {
             try { if(!ExistingPair.MissingTrial(ctx))return null; }
-            catch(Exception){return null;} // Normal strict validation still runs.
+            catch(Exception ex) when(ex is not OutOfMemoryException){
+                ctx.CleanupFailure=EnvironmentCheck.Failure(ex,"检查 AI 安装记录");
+                return null; // continue strict validation
+            }
         }
         void Check()
         {
