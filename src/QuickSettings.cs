@@ -32,7 +32,7 @@ sealed class QuickSettings
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8
         };
-        using var bundle = new QuickBundle(trial || command.Str("op")=="logo"?new():await Fixes.VerifiedOverlay(ctx),trial);
+        using var bundle = new QuickBundle(trial || command.Str("op")=="logo"?new():await Fixes.VerifiedOverlay(ctx),trial,trial && LocalR5.Current(ctx));
         foreach (string arg in new[] { "-I", "-B", "-X", "utf8", bundle.Script }) start.ArgumentList.Add(arg);
         ctx.Available();
         using var process = Process.Start(start) ?? throw new IOException("无法启动快捷设置工具");
@@ -51,10 +51,10 @@ sealed class QuickSettings
         readonly PrivateStage stage = new();
         readonly List<FileStream> locks = new();
         public string Script => stage.PathFor("quick.py");
-        public QuickBundle(Dictionary<string,string> verified,bool trial)
+        public QuickBundle(Dictionary<string,string> verified,bool trial,bool local)
         {
             try {
-                if (trial) TrialAi.Stage(stage,locks);
+                if (trial) TrialAi.Stage(stage,locks,local);
                 else foreach (string name in new[]{"quick.py","pair.py","layout.py","bridge.py","pins.json"}) {
                     using var src = typeof(QuickSettings).Assembly.GetManifestResourceStream(name=="quick.py"?name:"pair."+name)
                         ?? throw new IOException("缺少快捷设置组件");

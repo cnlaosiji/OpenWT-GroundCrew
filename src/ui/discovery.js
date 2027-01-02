@@ -65,7 +65,7 @@ function pilotClick(k){
     pop(rollback?'回退到稳定版':'试用地勤站测试版',
       '<div class="pilot confirm"><strong>当前 '+(s.runningBeta?'测试版':'稳定版')+' v'+esc(s.current)+' → '+
       (rollback?'稳定版 v'+esc(s.rollbackVersion):'测试版 v'+esc(s.betaOffer.version))+'</strong>'+
-      (rollback?'<p>只恢复启动器，游戏、模组和存档保持原样。地勤站将退出并自动重启。</p>':'<p class="pilot-notes">'+esc(cleanReport(s.betaOffer.notes))+'</p>'+riskCopy)+'<small role="status" data-update-message></small></div>',
+      (rollback?(usingR5()?'<p>建议先到下载中心撤回陆战 AI 2.3.0，旧版可能无法管理它。</p>':'')+'<p>只恢复启动器，游戏、模组和存档保持原样。地勤站将退出并自动重启。</p>':'<p class="pilot-notes">'+esc(cleanReport(s.betaOffer.notes))+'</p>'+riskCopy)+'<small role="status" data-update-message></small></div>',
       (rollback?btn('确认回退并重启','gc-rollback-confirm','btn red'):btn('我已了解，下载测试版','gc-beta-accept','btn red'))+btn('返回','crew'));
     dlg.querySelector('.pilot').dataset.key=rollback?s.rollbackKey:s.betaKey;
     return true;

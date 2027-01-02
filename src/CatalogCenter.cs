@@ -78,6 +78,9 @@ sealed class CatalogCenter(Game game)
         await ReadPair(ctx);
     }
     public void ClearPair() => Pair=null;
+    internal static bool HistoryUndo(JsonObject? r) => r!=null && PairBridge.AllowsLaunch(r) &&
+        r.Str("version")==TrialAi.Version && r.Str("launchProof")=="emptyReplay" &&
+        !r.Flag("canRollback") && r.Flag("historyRollback") && r.Flag("active") && r.Flag("enabled");
     public async Task ReadPair(OpenWt ctx)
     {
         Pair = null;
@@ -87,11 +90,11 @@ sealed class CatalogCenter(Game game)
             Pair = await PairBridge.Run(ctx,"status");
             if (Pair.Str("version")==TrialAi.Version && Pair.Flag("paired") && !Pair.Flag("canRollback"))
             {
-                Pair["message"]=PairBridge.AllowsLaunch(Pair)
+                Pair["message"]=HistoryUndo(Pair) ? "已核实卸载记录，可启动或回退陆战 AI。" : PairBridge.AllowsLaunch(Pair)
                     ? "模组组合已变化。AI 检查通过，可以启动，暂不能回退。"
                     : "AI 配套待核对，暂不能回退。请点「环境检查」查看原因。";
             }
-            if (Pair.Flag("ok") && Pair.Flag("paired") && Pair.Flag("canRollback") && Pair.Str("version")==TrialAi.Version)
+            if (Pair.Flag("ok") && Pair.Flag("paired") && Pair.Flag("canRollback") && (Pair.Str("version") is TrialAi.Version or LocalR5.Version))
             {
                 try { Pair["controls"]=(await TrialAi.Settings(ctx)).DeepClone(); }
                 catch(Exception e){ Pair["controlsError"]=e.Message; }
@@ -158,7 +161,7 @@ sealed class CatalogCenter(Game game)
                 notes = m?.Notes,
                 build = m?.BuildId,
                 bytes = m?.Assets().Sum(a => a.Size) ?? 0,
-                canUndo = fc ? status.Flag("canRollback") : l != null && ValidId(id) && File.Exists(Receipt(id)),
+                canUndo = fc ? status.Flag("canRollback") || HistoryUndo(status) : l != null && ValidId(id) && File.Exists(Receipt(id)),
                 canInstall = state is "可安装" or "可更新" or "补齐配套"
             };
         }).ToArray();
@@ -334,7 +337,11 @@ sealed class CatalogCenter(Game game)
         if (id == Fire)
         {
             var plan = await PairBridge.Run(ctx, "preview-rollback");
-            if (await ask(IsPatch(id)?"游戏版本补丁 · 配套回退":"火控配套回退", PlanText(plan) + "\n恢复安装前的火控版本，保留低清提示设置。", ["确认回退"]) != 0) return "已取消回退";
+            bool local=plan.Str("version")==LocalR5.Version;
+            bool empty=plan.Flag("historyRollback");
+            var pairText=local ? (plan.Flag("installed")?"撤回 2.3.0 R5，恢复原有陆战 AI。":"卸载 2.3.0 R5，恢复安装前的文件。")+"保留低清提示设置。\n"+PlanText(plan) : empty ? "将卸载陆战 AI 2.1.3 并恢复安装前的文件。先备份当前登记和回执。不会重装已卸载的模组。\n"+PlanText(plan) :
+                PlanText(plan)+"\n恢复安装前的火控版本，保留低清提示设置。";
+            if (await ask(local?"撤回陆战 AI 测试版":empty?"回退并卸载陆战 AI":IsPatch(id)?"游戏版本补丁 · 配套回退":"火控配套回退", pairText, ["确认回退"]) != 0) return "已取消回退";
             await PairBridge.Run(ctx, "rollback", null, plan.Str("token"));
             return Last = "已恢复配套安装前的文件";
         }

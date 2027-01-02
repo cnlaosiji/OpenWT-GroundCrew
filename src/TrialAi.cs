@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 namespace Wop;
 
-// Only the 2.1.3 service is shipped. The downloaded archives supply data, never the service.
+// Separate fixed service manifests for public and local packages. The downloaded archives supply data, never the service.
 static class TrialAi
 {
     public const string Version = "2.1.3";
-    const string Trust = "4512e350e1d1a2ef50c2940f4c7af7264606f2290e65ad3570641415a62d67dd";
+    const string Trust = "5f467f1b481f63bb0ea12db35d2c3b906130e13bb3258d1f340b80bfe696afe1";
     public const string Python = "3adbbf2af609e206e3ca18cd55fc7c4b52f5c8bb8218dd99fd5a9e50d7a193cd";
     static readonly string[] Files = ["pair.py","quick.py","engine.py","display.py","layout.py","bridge.py",
         "pins.json","artifacts.json","roster.delta.json","trust.json"];
@@ -20,26 +20,26 @@ static class TrialAi
         var path = ctx.At("work/groundcrew-wop.fc/installed.json");
         if (!File.Exists(path)) return false;
         var version=Parse<JsonObject>(TextFile(path,8192)).Str("version");
-        if (version==Version) return true;
+        if (version is Version or LocalR5.Version) return true;
         if (!Prior(version)) return false;
         var patch=ctx.At("work/"+Station.CumulativeId+"/installed.json");
         return File.Exists(patch) && Parse<JsonObject>(TextFile(patch,8192)).Str("catalog")=="b1137ea69c56b0a4a02864e6ad092233c9c29fa30e051b04c1de1cc90ee30f32";
     }
-    public static void Stage(PrivateStage dir, List<FileStream> locks)
+    public static void Stage(PrivateStage dir, List<FileStream> locks,bool local=false)
     {
         string Write(string name)
         {
-            using var src=typeof(TrialAi).Assembly.GetManifestResourceStream("ai213."+name)
+            using var src=typeof(TrialAi).Assembly.GetManifestResourceStream((local?"ai230.":"ai213.")+name)
                 ?? throw new InvalidDataException("缺少陆战 AI 验证组件。");
             var f=File.Open(dir.PathFor(name),FileMode.CreateNew,FileAccess.ReadWrite,FileShare.Read);
             locks.Add(f);src.CopyTo(f);f.Flush(true);f.Position=0;
             return Convert.ToHexStringLower(SHA256.HashData(f));
         }
-        Require(Write("trust.json")==Trust,"陆战 AI 服务清单不匹配。");
+        Require(Write("trust.json")==(local?LocalR5.Trust:Trust),"陆战 AI 服务清单不匹配。");
         locks[^1].Position=0;
         var manifest=JsonNode.Parse(locks[^1],null,new JsonDocumentOptions{AllowDuplicateProperties=false})!.AsObject();
         var files=manifest["files"]!.AsObject();
-        Require(manifest.Str("id")==SignedIndex.Fire && manifest.Str("version")==Version &&
+        Require(manifest.Str("id")==SignedIndex.Fire && manifest.Str("version")==(local?LocalR5.Version:Version) &&
             manifest.Str("buildId")==Standalone.Target && files.Count==9,"陆战 AI 服务版本异常。");
         foreach (string name in Files.Where(n=>n!="trust.json"))
             Require(Write(name)==files.Str(name),"陆战 AI 服务校验失败。");
@@ -48,7 +48,7 @@ static class TrialAi
     {
         Require(Current(ctx),"请先在下载中心检查陆战 AI。");
         var version=ExistingPair.Validate(ctx).Str("version");
-        Require(version is Version or "2.1.1" or "2.1.2","请先在下载中心检查陆战 AI。");
+        Require(version is Version or LocalR5.Version or "2.1.1" or "2.1.2","请先在下载中心检查陆战 AI。");
         return version;
     }
     public static async Task<JsonObject> Settings(OpenWt ctx, string? assignment=null)
@@ -68,7 +68,7 @@ static class TrialAi
     {
         Require(c.Value==null && c.Id is "command" or "fireControl","陆战 AI 开关无效。");
         var report=await PairBridge.Run(ctx,"prelaunch");
-        Require(report.Str("version")==Version && report.Flag("paired") && report.Flag("canRollback"),"请检查陆战 AI 状态。");
+        Require((report.Str("version") is Version or LocalR5.Version) && report.Flag("paired") && report.Flag("canRollback"),"请检查陆战 AI 状态。");
         var before=await Settings(ctx);
         Require(before.Flag(c.Id!)!=c.On,"设置已变化，请刷新。");
         await Settings(ctx,c.Id+(c.On?"=true":"=false"));

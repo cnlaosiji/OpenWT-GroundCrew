@@ -176,7 +176,7 @@ sealed partial class OpenWt(Game game, string? testSettings = null)
     {
         Require(tool is ModTool or DeltaTool && args.Length > 0, "不支持的 OpenWT 工具");
         if (tool == ModTool) FirstTest.CheckNative(args);
-        if (args[0] is not ("library" or "sniff" or "preview" or "explain" or "status" or "export"))
+        if (!(tool==ModTool && args is ["link"]) && args[0] is not ("library" or "sniff" or "preview" or "explain" or "status" or "export"))
         {
             if (TrialAi.Current(this) && tool==ModTool && args[0]!="install") TrialAi.VerifyCurrent(this);
             else ExistingPair.RequireMutable(this);
@@ -204,6 +204,8 @@ sealed partial class OpenWt(Game game, string? testSettings = null)
         await p.WaitForExitAsync(); var stderr = await error;
         if (json.Length == 0) throw new IOException("管理工具没有返回结果。\n" + stderr[..Math.Min(900, stderr.Length)]);
         var report = JsonNode.Parse(json)!.AsObject();
+        if(tool==ModTool && args is ["link"] && (p.ExitCode!=0 || !report.Flag("ok")))
+            throw new ModGateProblem("原生资源检查未通过，请检查模组依赖、模型和游戏版本。");
         if (plan && (report.Flag("needOfficial") || report.Flag("needEngine") || report.Rows("conflicts").Any(x => x.Str("winner") == ""))) return report;
         if (p.ExitCode != 0 || !report.Flag("ok")) throw new InvalidDataException(report.Str("error") + report.Str("message") + " " + string.Join("、", report.Rows("mods").Where(m => m.Str("error") != "").Select(m => m.Str("name") + " " + m.Str("error"))));
         return report;
@@ -257,6 +259,7 @@ sealed partial class OpenWt(Game game, string? testSettings = null)
                 }
             }
             catch (Exception) {/* Non-standard containers use the original SDK description. */}
+            DropPlan.CheckProtocols(manifest);
             item["tags"] = JsonSerializer.SerializeToNode(ModTags.Classify(manifest, item));
             prepared.Add(item);
         }

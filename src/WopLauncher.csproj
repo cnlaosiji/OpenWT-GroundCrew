@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AssemblyName>WOPLauncher</AssemblyName>
-    <Version>0.8.2</Version>
+    <Version>0.8.5</Version>
     <DefineConstants Condition="'$(GroundBeta)'=='true'">$(DefineConstants);GROUND_BETA</DefineConstants>
     <InformationalVersion Condition="'$(GroundBeta)'=='true'">$(Version)-beta</InformationalVersion>
     <DefineConstants Condition="'$(StationIsolated)'=='true'">$(DefineConstants);STATION_ISOLATED</DefineConstants>
@@ -31,6 +31,8 @@
     <EmbeddedResource Condition="'$(GroundCrewLab)'=='true'" Include="$(LabKey)" LogicalName="groundcrew.lab.pem" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26"/>
     <PackageReference Include="ZstdSharp.Port" Version="0.8.7" />
+    <EmbeddedResource Include="trust/r5.pem" LogicalName="r5.pem" />
+    <EmbeddedResource Include="scripts/ai230/*.py;scripts/ai230/*.json" LogicalName="ai230.%(Filename)%(Extension)" />
     <EmbeddedResource Include="scripts/ai213/*.py;scripts/ai213/*.json" LogicalName="ai213.%(Filename)%(Extension)" />
     <EmbeddedResource Include="trusted-fire/wop.fc.zip;trusted-fire/wop.fc.adapter.zip" LogicalName="fire.%(Filename)%(Extension)" />
     <EmbeddedResource Include="trust/trial.json" LogicalName="trial.catalog.json" />

@@ -313,7 +313,7 @@ sealed class Fixes : IDisposable
     }
     internal void VerifyHistoricalState(string version)
     {
-        if(version is "2.1.2" or "2.1.3"){
+        if(version is "2.1.2" or "2.1.3" or LocalR5.Version){
             Require(installed==true && installedRelease!=null &&
                 (installedRelease.Version=="0.1.8" && installedCatalog=="b1137ea69c56b0a4a02864e6ad092233c9c29fa30e051b04c1de1cc90ee30f32" ||
                  version=="2.1.2" && installedRelease.Version=="0.1.7" && installedCatalog=="99865133c443726f8c9a1f9b185852feb784efecda292f25c8d8382d231f7a23"),

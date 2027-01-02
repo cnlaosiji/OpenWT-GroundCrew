@@ -14,7 +14,7 @@ sealed partial class LaunchDiagnostics
     }
     internal void VerifiedAi(string version)
     {
-        if(version is "2.0.1" or "2.1.0" or "2.1.1" or "2.1.2" or "2.1.3") aiLabel="已安装 v"+version;
+        if(version is "2.0.1" or "2.1.0" or "2.1.1" or "2.1.2" or "2.1.3" or LocalR5.Version) aiLabel="已安装 v"+version;
     }
     string Versions => $"综合补丁 {patchLabel} · 陆战 AI {aiLabel}";
     string PairSummary = "其他模组状态  未核实";

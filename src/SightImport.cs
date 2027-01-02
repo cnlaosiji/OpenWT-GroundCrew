@@ -74,7 +74,9 @@ sealed partial class OpenWt
             ct.ThrowIfCancellationRequested();
             progress?.Invoke($"识别资源 {previews.Count+1} / {paths.Length}");
             using var guard=File.OpenRead(file);
-            var scan=await Task.Run(()=>ReadPackage(false,file,ct),ct);
+            bool wtx=plan.WtxData.Contains(file,CI);
+            var scan=await Task.Run(()=>ReadPackage(false,file,ct,wtx?["--wtx-data"]:[]),ct);
+            scan["fromWtx"]=wtx;
 
             bool pick=NeedsScope(file,scan);
             if(!scan.Flag("ok") && scan.Str("code")!="scope_required")

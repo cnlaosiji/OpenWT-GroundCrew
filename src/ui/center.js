@@ -515,7 +515,7 @@ function centerPage() {
     '<div class="au-choices">' +
     patchShelf() +
     featuredEntrance() +
-    builtinAi(h) + resourceCard() +
+    localAi(h) + builtinAi(h) + resourceCard() +
     '</div>' +
     '<div class="hub-bar"><div id="hub-tabs"></div><input type="search" id="hub-find" placeholder="搜索名称、作者或 ID" value="' +
     esc(hubQuery) +
@@ -523,7 +523,21 @@ function centerPage() {
     '<div id="hub-list"></div><div id="hub-batch"></div></section>'
   );
 }
+function usingR5(){
+  const h=data.open?.center;
+  return h?.pair?.version==='2.3.0' || h?.rows?.some(r=>r.id==='wop.fc'&&r.installed&&r.version==='2.3.0') ||
+         data.open?.library?.mods?.some(m=>m.id==='wop.fc'&&m.version==='2.3.0');
+}
+function localAi(h){
+  if(data.open.buildId!=='2.63.0.32-9501ac2dfa2269b3')return '';
+  const i=h.rows.findIndex(r=>r.id==='wop.fc'&&r.installed);
+  const ready=h.pair?.version==='2.3.0' && h.pair?.paired && h.pair?.ok;
+  return '<div class="builtin-fire local-r5">'+ic('box')+'<strong>陆战 AI 2.3.0 · R5</strong>'+
+    (ready?('<span>'+(h.pair.enabled?'普通陆历':'模组已停用')+'</span>'+aiControlButtons(h.pair)+(i>=0&&h.rows[i].canUndo?action('撤回测试版','hubUndo:'+i,locked()||!!h.rows[i].rule.pin):'<span>请检查回退条件</span>')):
+    h.rows[i]?.version==='2.3.0'?'<span>已安装 · 请刷新配套状态</span>':'<span>需综合补丁 0.1.8 · 可拖入完整 ZIP</span>'+action('选择测试包','hubR5',locked(),'btn red'))+'</div>';
+}
 function builtinAi(h) {
+  if(h.pair?.version==='2.3.0'&&h.pair?.ok)return '';
   if(data.open.aiCleanup)return cleanupAiCard();
   if (data.open.buildId !== '2.63.0.32-9501ac2dfa2269b3') return '';
   const row = h.rows.find(r => r.id === 'wop.fc' && r.installed);
@@ -533,7 +547,7 @@ function builtinAi(h) {
   const failed = h.pair && !h.pair.ok;
   if (version === '2.1.3' && h.pair?.paired && h.pair.ok && !h.pair.canRollback)
     return '<div class="builtin-fire">' + ic('box') + '<strong>陆战 AI 2.1.3 · 测试版</strong><span>' +
-      (h.pair.launchAllowed ? '可启动 · 暂不能回退' : '请点「环境检查」查看原因') + '</span></div>';
+      (h.pair.historyRollback && h.pair.launchAllowed ? '可启动 · 可配套回退' : h.pair.launchAllowed ? '可启动 · 暂不能回退' : '请点「环境检查」查看原因') + '</span></div>';
   if (newer) return '<div class="builtin-fire">' + ic('box') + '<strong>陆战 AI ' + esc(version) + (version === '2.1.3' ? ' · 测试版' : '') +
     '</strong><span>' + (failed ? '请检查状态' : row?.enabled ? '已启用' : row?.enabled === false ? '已停用' : '已保留') + '</span></div>';
   const status = failed ? '请检查状态' : on ? '已启用' : row ? '未启用' : '默认关闭';
@@ -580,14 +594,14 @@ function hubDetails(r, i, h) {
       .map(([k, v]) => '<span>' + k + '</span><span>' + esc(v) + '</span>')
       .join('') +
     '</div><div class="actions">' +
-    (r.id === 'wop.fc' ? aiControlButtons(h.pair) : '') +
+    (r.id === 'wop.fc' && r.version!=='2.3.0' ? aiControlButtons(h.pair) : '') +
     ctl('状态诊断', 'hubExplain') +
     action('反馈问题', 'report-row:' + i) +
     (r.installed || r.rule.pin ? ctl(r.rule.pin ? '解除锁定' : '锁定版本', 'hubPin') : '') +
     (r.latest && (r.latest !== r.version || r.rule.skip)
       ? ctl(r.latest === r.rule.skip ? '取消忽略' : '忽略此版', 'hubIgnore')
       : '') +
-    (r.canUndo ? ctl(r.kind === 'paired' ? '配套回退' : '回退', 'hubUndo', !!r.rule.pin) : '') +
+    (r.canUndo && !(r.id==='wop.fc' && r.version==='2.3.0'&&h.pair?.ok) ? ctl(r.kind === 'paired' ? '配套回退' : '回退', 'hubUndo', !!r.rule.pin) : '') +
     (r.canInstall ? ctl(r.addsRoster && r.installed ? '预览升级' : '预览安装', 'hubSingle') : '') +
     '</div></div>'
   );
@@ -643,7 +657,7 @@ function drawHub() {
               '</b><small>' +
               esc(
                 (r.version ? 'v' + r.version : '') +
-                  (r.latest && r.version !== r.latest ? (r.version ? ' → ' : '') + 'v' + r.latest : ''),
+                  (r.latest && r.version !== r.latest ? (r.version ? (r.state==='可更新'?' → ':' · 目录 ') : '') + 'v' + r.latest : ''),
               ) +
               '</small></div>' +
               ic('right'),
@@ -683,6 +697,7 @@ function handleCenter(cmd, id) {
   if (!cmd.startsWith('hub')) return false;
   const h = data.open.center,
     r = h.rows[Number(id)];
+  if(cmd==='hubR5'){if(!locked())post('hubR5');return true;}
   if (cmd === 'hubBuiltinAi') {
     if (!locked() && ['on','off'].includes(id)) post(cmd, {on:id==='on'});
     return true;

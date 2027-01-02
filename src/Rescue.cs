@@ -53,7 +53,7 @@ static class Rescue
                 return false;
             }
             if (Busy()) { MessageBox.Show("请退出游戏并完成待处理任务后重试。",title); return false; }
-            var answer = MessageBox.Show($"测试版 v{CrewUpdate.Current} → 稳定版 v{target}\n请先退出游戏。仅还原启动器，不恢复游戏、模组或存档。\n确认退出并回退？完成后会自动重启地勤站。",
+            var answer = MessageBox.Show($"测试版 v{CrewUpdate.Current} → 稳定版 v{target}\n请先退出游戏。若已装陆战 AI 2.3.0，建议先在下载中心撤回，旧版可能无法管理它。\n仅还原启动器，不恢复游戏、模组或存档。\n确认退出并回退？完成后会自动重启地勤站。",
                 title, MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
             if (answer != MessageBoxResult.OK) return false;
             if (Busy() || CrewUpdate.RollbackVersion != target)

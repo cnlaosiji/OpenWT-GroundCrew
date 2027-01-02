@@ -6,6 +6,9 @@ namespace Wop;
 // an executable or output path. Compound packages stage exactly three blobs.
 sealed record DropPlan(string Page, string Source, byte[][]? Parts = null, FireInstall? Fire = null)
 {
+    internal string[] WtxData {get;init;}=[];
+    internal string[] WrappedBatch {get;init;}=[];
+    internal bool WrappedVehicle {get;init;}
     internal string[]? Resources {get;init;}
     const string Index = "fixes-catalog.json", Signature = Index + ".sig", Package = Station.CumulativeId + ".zip";
     static readonly string[] Trio = [Index, Signature, Package];
@@ -162,6 +165,8 @@ sealed record DropPlan(string Page, string Source, byte[][]? Parts = null, FireI
         Bound(input);
         using var zip = new ZipArchive(input, ZipArchiveMode.Read);
         var names = new HashSet<string>(zip.Entries.Select(e => e.Name), CI);
+        if(CI.Equals(leaf,LocalR5.Package) || names.Contains("catalog.json")&&names.Contains("wop.fc.adapter.zip")&&names.Contains("wop.fc.zip"))
+            return new("r5",file);
         Require(!names.Contains("OpenWTLauncher.exe"), Launcher);
         bool wrapper = names.Contains(Index) || names.Contains(Signature) || names.Contains(Package);
         bool patch = CI.Equals(leaf, Package) || names.Contains("fixes.json") && names.Contains("delta.json");
@@ -179,7 +184,31 @@ sealed record DropPlan(string Page, string Source, byte[][]? Parts = null, FireI
         if (standalone) return new("update", file);
         if (hq) return new("hq", file);
         if(!ordinary) return new("live",file);
+        Require(!names.Contains("wtx.mod.json"),"压缩包混有 WTX 和 OpenWT 清单，请分开提供。");
+        var manifests=zip.Entries.Where(e=>CI.Equals(e.Name,"mod.json")).Take(2).ToArray();
+        if(manifests is [var single] && single.Length is >0 and <=1048576)
+        {
+            JsonObject? doc=null;
+            try { doc=JsonNode.Parse(ReadEntry(single),null,new JsonDocumentOptions{AllowDuplicateProperties=false}) as JsonObject; }
+            catch(JsonException) { throw new InvalidDataException("模组清单格式异常或包含重复字段。"); }
+            CheckProtocols(doc);
+            if(doc!=null && !doc.ContainsKey("apiVersion") && (doc.ContainsKey("schema") || doc.ContainsKey("link_api")))
+            {
+                Require(doc.Str("schema")=="2" && doc.Str("execution") is "" or "declarative",
+                    "这是 WTX Link 模组。脚本、插件和自定义载具需要作者移植。请选择无依赖的纯资源 ZIP。");
+                return new("live",file){WtxData=[file]};
+            }
+            if(doc?.ContainsKey("vehicles")==true && (single.FullName.Count(c=>c=='/')>4 || single.Name!="mod.json"))
+                return new("queue",file){WrappedVehicle=true};
+        }
         return new("queue", file);
+    }
+
+    internal static void CheckProtocols(JsonNode? manifest)
+    {
+        if(manifest is JsonObject doc && doc.ContainsKey("apiVersion"))
+            Require(!new[]{"schema","link_api","entrypoints","custom_units","script_patches","structured_patches"}.Any(doc.ContainsKey),
+                "同一清单混用 WTX 与 OpenWT 协议，请作者提供独立的 OpenWT 包。");
     }
 
     internal static DropPlan Resolve(string[] paths)
@@ -217,13 +246,18 @@ sealed record DropPlan(string Page, string Source, byte[][]? Parts = null, FireI
         }
         var first = Classify(paths[0]);
         if(paths.Length==1)return first;
-        var resources=new List<string>();
+        var wrapped=new List<string>();var resources=new List<string>();var wtx=new List<string>();
         foreach(var path in paths)
         {
-            var page=path==paths[0]?first.Page:Classify(path).Page;
+            var entry=path==paths[0]?first:Classify(path);
+            if(entry.Page=="ztz"){wrapped.Add(path);continue;}
+            if(entry.WrappedVehicle)wrapped.Add(path);
+            wtx.AddRange(entry.WtxData);
+            var page=entry.Page;
             Require(page is "queue" or "live",Mixed);
             if(page=="live")resources.Add(path);
         }
-        return resources.Count==0 ? first : new DropPlan("live",paths[0]){Resources=resources.ToArray()};
+        if(wrapped.Count>0)return new DropPlan("queue",paths[0]){WrappedBatch=wrapped.ToArray()};
+        return resources.Count==0 ? first : new DropPlan("live",paths[0]){Resources=resources.ToArray(),WtxData=wtx.ToArray()};
     }
 }

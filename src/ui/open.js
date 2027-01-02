@@ -82,6 +82,7 @@ function askOpen(d) {
       .map((b, i) => btn(esc(b), 'answer:' + i, 'btn ' + (d.buttons.length === 1 ? 'red' : '')))
       .join('') + btn(d.review?'取消 · Esc':d.buttons.length?'取消':'关闭','answer:-1'),
   );
+  if(d.title==='模组兼容提示')dlg.querySelector('[data-action="answer:-1"]')?.focus();
 }
 function replyOpen(n) {
   bridge.postMessage({ action: 'answer', id: questionId, value: String(n) });
@@ -268,7 +269,7 @@ function drawOpen() {
       action(ic('refresh') + '重新扫描', 'rescan', occupied) +
       action(ic('down') + '安装队列 (' + q.length + ')', 'queue'),
     mods:
-      action(ic('refresh') + '刷新', 'rescan', occupied) + action('整理载具 ZIP','owVehicle',busyNow) + action(ic('plus') + '添加模组', 'owAdd', busyNow),
+      action(ic('refresh') + '刷新', 'rescan', occupied) + action('三图 AI','hubR5',busyNow) + action('整理载具 ZIP','owVehicle',busyNow) + action(ic('plus') + '添加模组', 'owAdd', busyNow),
     featured:
       action('返回下载中心', 'center') +
       action(ic('repo') + '作者仓库', 'authors') +
@@ -477,6 +478,7 @@ function queuePage() {
     '</b><small>' +
     esc(
       [
+        m.protocol||'',
         m.liveKind?'':modGroups(m).join(' / '),
         m.installedVersion ? 'v' + m.installedVersion + ' →' : '',
         m.incomingVersion ? 'v' + m.incomingVersion : '',
@@ -499,7 +501,7 @@ function queuePage() {
   return (
     '<div class="owpad"><div class="dropZone">' +
     ic('down') +
-    '<b>可一次拖入多个模组和瞄具</b><small>传统瞄具：BLK 或 ZIP，可多选（不含新版预设）<br>WT Live ZIP：涂装、任务、音效<br>原生模组：ZIP、7z、RAR 或目录</small></div>' +
+    '<b>可一次拖入多个模组和瞄具</b><small>传统瞄具：BLK 或 ZIP，可多选（不含新版预设）<br>WT Live / WTX 纯资源：涂装、任务、音效<br>原生模组：ZIP、7z、RAR 或目录</small></div>' +
     q.map(item).join('') +
     '</div><div class="controls"><small>可安装 ' +
     ready.length +
@@ -972,7 +974,7 @@ function trackModDrop(e){
     dropZone=document.createElement('div');
     dropZone.id='mod-drop-zone';
     dropZone.dataset.page=page;
-    dropZone.innerHTML='<div><b></b><span>支持多个 ZIP、瞄具 BLK 和模组目录</span><small>先加入队列，确认后安装</small></div>';
+    dropZone.innerHTML='<div><b></b><span>支持模组、瞄具 BLK 和三图 AI 测试包</span><small>普通模组进队列，AI 测试包直接预览</small></div>';
     document.body.append(dropZone);
   }
   const title='松开即可添加模组'+(count?' · '+count+' 项':'');
@@ -1106,7 +1108,7 @@ function sightConfirmation(d) {
         if(note.includes('车型筛选'))filtered=true;
         else if(note.includes('按选择设置整包')||note.includes('已将无法识别的范围'))changed=true;
         else if(note.includes('已区分游戏内名称'))renamed=true;
-        else risks.add(compactLine(note));
+        else if(note!=='仅转换客户端资源，不继承 WTX 身份、版本与加载顺序。')risks.add(compactLine(note));
       }
       const entry=lines[++i]?.match(/^瞄具 · .+（(\d+) 个文件）$/);
       if(!entry||Number(entry[1])<1||Number(entry[1])>1024)return '';

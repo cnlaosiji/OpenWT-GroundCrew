@@ -299,7 +299,7 @@ sealed partial class Shell : Window
         if (c.Action == "answer" && prompt != null && c.Id == question) { prompt.TrySetResult(int.Parse(c.Value!)); return; }
         if (c.Action == "cancel") { if (!writing) cts?.Cancel(); return; }
         if (busy || smokeResult != null && c.Action != "init") return;
-        if (c.Action is "folder" or "owDrop" or "hubOffline" or "fixOnline" or "fixForce" or "fixOffline" or "fixUndo" or "fixInstall" or "fixRecover" or "fixBuiltin")
+        if (c.Action is "folder" or "owDrop" or "hubR5" or "hubOffline" or "fixOnline" or "fixForce" or "fixOffline" or "fixUndo" or "fixInstall" or "fixRecover" or "fixBuiltin")
             CancelPatchDiscovery();
         busy = true; cts = new(); var token = cts.Token;
         string? message = null;
@@ -333,7 +333,7 @@ sealed partial class Shell : Window
                     }
                     return;
                 }
-                writing = c.Action is not ("start" or "owGit" or "owGithubFile" or "fixForce" or "fixOnline" or "hubOnline" or "hubOffline" or "hubInstall" or "hubPatchInstall");
+                writing = c.Action is not ("start" or "hubR5" or "owGit" or "owGithubFile" or "fixForce" or "fixOnline" or "hubOnline" or "hubOffline" or "hubInstall" or "hubPatchInstall");
                 try { message = await OpenAction(c, drop ?? [], token); } finally { writing = false; }
                 if (IsLoaded) Display(message,c.Action);
                 return;

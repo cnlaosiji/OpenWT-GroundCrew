@@ -3,14 +3,15 @@ namespace Wop;
 
 sealed partial class OpenWt
 {
-    const string ConverterHash="147748ac7be518dd480d22fb4e8c3b1c85c2db8b56f8dd6013c87324dc4d69a2";
+    const string ConverterHash="aeacc3842f184dc4b762ae7edaaa07f031319b8d7d42410b539e778d4a90b0e1";
     sealed record LiveZip(string DirectoryName, string Id, string Label, string Original,
         string Destination, int Count, string Digest, FileStream Pin) : IDisposable
     {
         public string FileName => Pin.Name;
         public string Scope {get;init;}="";
         public string[] Warnings {get;init;}=[];
-        public string Summary => (Scope==""?"":"瞄具范围："+Scope+"\n")+string.Join("",Warnings.Select(x=>"提示："+x+"\n"))+$"{Label} · {Original}（{Count} 个文件）\n游戏内位置：{Destination}";
+        public string Protocol {get;init;}="";
+        public string Summary => (Protocol==""?"":Protocol+"\n")+(Scope==""?"":"瞄具范围："+Scope+"\n")+string.Join("",Warnings.Select(x=>"提示："+x+"\n"))+$"{Label} · {Original}（{Count} 个文件）\n游戏内位置：{Destination}";
         public void Dispose()
         {
             Pin.Dispose();
@@ -82,8 +83,11 @@ sealed partial class OpenWt
         {
             bool overwrite=scope.StartsWith("override:",StringComparison.Ordinal);
             if(overwrite)scope=scope[9..];
-            var result=scope=="auto" ? await ReadPackage(false,source,ct,"--out",dir) :
-                await ReadPackage(false,source,ct,"--out",dir,overwrite?"--override-scope":"--default-scope",scope);
+            bool wtx=preview.Flag("fromWtx");
+            var flags=new List<string>{"--out",dir};
+            if(wtx)flags.Add("--wtx-data");
+            if(scope!="auto")flags.AddRange([overwrite?"--override-scope":"--default-scope",scope]);
+            var result=await ReadPackage(false,source,ct,flags.ToArray());
             if(!result.Flag("ok") && CI.Equals(Path.GetExtension(source),".blk"))
                 throw new InvalidDataException(Path.GetFileName(source)+"："+result.Str("reason"));
             Require(preview==null||!result.Flag("ok")||result.Str("sourceSha256")==preview.Str("sourceSha256"),"来源已变化，请重新添加。");
@@ -103,6 +107,8 @@ sealed partial class OpenWt
                 }
                 throw new InvalidDataException(Path.GetFileName(source)+"："+reason);
             }
+            Require(wtx==(result.Str("sourceProtocol")=="wtx-schema2-client-data"),"资源协议与预览不一致。");
+            string protocol=wtx?"WTX 纯资源 · "+result.Str("sourceModId")+" v"+result.Str("sourceVersion")+" · 按 OpenWT 资源安装，不保留 WTX 加载顺序。":"";
             string kind=result.Str("kind");
             Require(Regex.IsMatch(result.Str("id"),@"\Alive_(skin|mission|sight|sound)_[a-f0-9]{20}\z"),"资源编号无效。");
             id=result.Str("id");
@@ -151,7 +157,7 @@ sealed partial class OpenWt
                 Require(paths.Length==result["sightCount"]?.GetValue<int>(),"瞄具数量不一致。");
                 string summary=string.Join("、",groups.Select(kv=>LocalScope(kv.Key)+" × "+kv.Value));
                 return new(dir,id,"瞄具",Path.GetFileName(source),string.Join("\n",destinations),paths.Length,digest,pin){
-                    Scope=preview!=null&&scope!="auto"?Describe(source,preview).Scopes+" → "+summary:summary,
+                    Protocol=protocol,Scope=preview!=null&&scope!="auto"?Describe(source,preview).Scopes+" → "+summary:summary,
                     Warnings=(result["warnings"] as JsonArray)?.Select(n=>n?.ToString()??"").ToArray()??[]
                 };
             }
@@ -163,7 +169,7 @@ sealed partial class OpenWt
                 "sound"=>("音效","sound/mod/"+(paths.Length==1?parts[^1]:"")),
                 _=>throw new InvalidDataException("未知资源类型。")
             };
-            return new(dir,id,label,Path.GetFileName(source),"client/"+destination,paths.Length,digest,pin);
+            return new(dir,id,label,Path.GetFileName(source),"client/"+destination,paths.Length,digest,pin){Protocol=protocol};
         }
         catch {pin?.Dispose();Clean(dir,id);throw;}
     }
@@ -208,6 +214,7 @@ sealed partial class OpenWt
             {
                 var row=Queue.SingleOrDefault(q=>q.Str("id")==x.Id&&CI.Equals(q.Str("source"),x.FileName));
                 Require(row!=null && row.Str("target")!="" && !live.ContainsKey(row.Str("target")),"原生预检未识别资源，或资源已在队列中。");
+                if(x.Protocol!="")row!["protocol"]=x.Protocol;
                 row!["liveKind"]=x.Label;row["livePath"]=x.Destination;row["liveFile"]=x.Original;row["liveCount"]=x.Count;
                 if(x.Scope!=""){
                     row["sightScope"]=x.Scope;

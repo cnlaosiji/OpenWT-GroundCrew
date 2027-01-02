@@ -16,6 +16,7 @@ static class ExistingPair
         ["2.1.0"] = new("4fa02a2f4cf9b773e53d10cf496534d8f38514fffdac7997ee4d1c5c4cff36a3","3a95623a2bc862f0e86a8491357b9b292c65daf216fd18d6ff2497aceca63d03","d9d0ddf26a3ab3919514e624853ea5278250be03127117011cad2a7932f510ec"),
         ["2.1.1"] = new("f0e61b306a6d64bfe4ae070dbd3b5ce76811664d374535d27feb4494fbaa4d71","8785ca0200107a44fe211ae8ca3fc41c0eb51539be6c55da853b780335fa2230","6e943f287fb5a452b0e6893ea69d303beefefa0d90de6f66f3d3f7dda1d07476"),
         ["2.1.2"] = new("3bd06453489542d8c737ffbe7f17129385fac97a0f2e7cc5df028f0558e4d6b3","f233017bfc4205101d1c790e78dc6b2e1a56c2157e8a367db0cec6813bbd8d10","95af78f942037ce32c64cf27885426f349041b5933e10cf742a1d9ab8e847426"),
+        [LocalR5.Version] = new(LocalR5.MainSha,"2a2eadbd145e6f41d9ece15785560e5c5b0828c280b32dbe3bfda704bd92171b","11942c2ac167f3fb6e296f70a5997daa01719ef231ce2c67b2afe54654188621"),
         ["2.1.3"] = new("fd0fd18513b7b9f9c0fdafe3b3017b6c3e2263237e3ba4eaa164a76b826c4bf5","b1b4b6ac5a80320feeb7c127b21e8005bf8268922b1d9e949acd93bf7004b81c","f08eff1a1b8804887261de7a55c353de0e4e9ceb94e2750df4ba2f109a57d223"),
     };
     static string? Fingerprint(OpenWt ctx,string name)
@@ -93,6 +94,10 @@ static class ExistingPair
         var run=ctx.Recent?.Stage==LaunchDiagnostics.Phase.Pair ? ctx.Recent : null;
         if(run!=null) run.Part=LaunchDiagnostics.PairPart.Detect;
         if (TrialAi.Current(ctx)) await PairBridge.Run(ctx,"prelaunch",diagnostic:run);
+        await VerifySelection(ctx,run);
+    }
+    internal static async Task VerifySelection(OpenWt ctx,LaunchDiagnostics? run)
+    {
         if(run!=null) run.Part=LaunchDiagnostics.PairPart.Identity;
         var state=Validate(ctx);
         run?.VerifiedAi(state.Str("version"));

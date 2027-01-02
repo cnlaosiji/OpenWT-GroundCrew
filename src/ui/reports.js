@@ -80,6 +80,11 @@ function askReport(d){
   const title=d.title, raw=cleanReport(d.details), options=d.buttons.length;
   if(options && raw.length<110 && !technical(raw) && /[一-龥]/.test(raw) && !/预览|回退|安装|启用|下载|恢复|替换|冲突|升级|卸载|撤销|更新|整理|修复|生效/.test(title))
     return '<div class="report">'+esc(raw)+'</div>';
+  if(title==='模组兼容提示')return '<section class="install-review"><div class="ir-important">以下模组可能影响本次游戏</div><div class="ir-resource" style="max-height:32vh;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap">'+esc(raw)+'</div><div class="ir-resource">取消后可调整模组。继续仍会执行游戏自身检查。</div></section>';
+  if(title==='安装并启用资源'&&raw.includes('WTX 纯资源 · ')){
+    const packages=raw.split('\n').filter(x=>x.startsWith('WTX 纯资源 · '));
+    return reportBlock('含 '+packages.length+' 个 WTX 纯资源包。按 OpenWT 模组安装，不保留 WTX 加载顺序。\n'+briefLines(raw,true),d);
+  }
   if(title==='环境修复预览'||title==='撤回上次环境修复')
     return reportBlock(raw.split('\n').slice(0,3).join('\n'),d);
   if(title==='完成卸载 · 陆战 AI'||title==='陆战 AI 卸载未完成')

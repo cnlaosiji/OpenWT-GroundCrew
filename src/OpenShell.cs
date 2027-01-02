@@ -54,7 +54,7 @@ sealed partial class Shell
         else Send(new { type = "launch", launch = next });
     }
 
-    async Task LaunchOpen(OpenWt ctx)
+    async Task<bool> LaunchOpen(OpenWt ctx)
     {
         Require(launch == null,"正在启动，请稍候。");
         ctx.Available();
@@ -79,17 +79,19 @@ sealed partial class Shell
                 await patch;
                 ctx.Recent.Stage=LaunchDiagnostics.Phase.Pair;
             }
-            if(!IsLoaded)return;
+            if(!IsLoaded)return false;
             if (ExistingPair.Present(ctx))
             {
                 ShowLaunch(monitor.Initial(false, Elapsed()) with { Label = "核对陆战 AI 配套" });
-                await ExistingPair.BeforeLaunch(ctx);
-                if(!IsLoaded)return;
+                if(!IsLoaded)return false;
             }
+            ShowLaunch(monitor.Initial(false,Elapsed()) with { Label="检查模组兼容性" });
+            var entry=await ctx.PrepareDirect(Ask);
+            if(entry==null||!IsLoaded||ctx!=open)return false;
             ShowLaunch(monitor.Initial(false,Elapsed()));
             ctx.Recent=monitor.Run;
             monitor.Run.Recognized=Fixes.Supported(ctx);
-            using var process = Process.Start(ctx.Entry(false)) ?? throw new IOException("OpenWT 启动失败");
+            using var process = Process.Start(entry) ?? throw new IOException("OpenWT 启动失败");
             var ended = process.WaitForExitAsync();
             while (IsLoaded)
             {
@@ -99,7 +101,7 @@ sealed partial class Shell
                     released = true;
                 }
                 var next = await Task.Run(() => monitor.Sample(Elapsed(),OpenLaunch.ClientActive(ctx.Root)));
-                if(!IsLoaded)return;
+                if(!IsLoaded)return true;
                 ShowLaunch(next);
                 if (next.Active && !minimized && ctx.Settings.Values["min"] == "yes")
                 {
@@ -116,9 +118,10 @@ sealed partial class Shell
                 }
                 else await Task.WhenAny(ended,Task.Delay(next.Active?2000:1000));
             }
-            if(!IsLoaded)return;
+            if(!IsLoaded)return true;
             if(monitor.ExitProblem(process.ExitCode) is {} problem)throw new LaunchProblem(problem);
             ShowLaunch(monitor.Finishing());
+            return true;
         }
         catch
         {
@@ -241,7 +244,7 @@ sealed partial class Shell
         }
         if (c.Action == "start")
         {
-            await LaunchOpen(ctx);
+            if(!await LaunchOpen(ctx))return "已取消启动";
             if (IsLoaded) await Scan();
             return "已退出 OpenWT，设置已重新读取";
         }
@@ -387,8 +390,9 @@ sealed partial class Shell
         token.ThrowIfCancellationRequested();
         ctx.Available();
         if(item.Page=="ztz")return KnownZtz.Guide;
-        Send(new{type="drop-page",target=item.Page=="fire"?"center":item.Page=="live"?"queue":item.Page});
+        Send(new{type="drop-page",target=item.Page is "fire" or "r5"?"center":item.Page=="live"?"queue":item.Page});
         switch(item.Page){
+            case "r5": return await CenterAction(ctx,new("hubR5"),token,item.Source);
             case "fire": return await InstallFire(ctx,item.Fire!,token);
             case "patches":
                 try{return await ctx.Fixes.Import(ctx,item.Parts,Ask,s=>Progress(s),token);}
@@ -408,6 +412,8 @@ sealed partial class Shell
                 if(!await ctx.EnqueueSights(paths,names=>AskScope(ctx,names),token,item,s=>Progress(s)))return "已取消添加";
                 return "资源已加入队列，确认后安装并启用。";
             case "queue":
+                if(item.WrappedBatch.Length>0)return await ctx.EnqueueMixed(paths,item,Ask,names=>AskScope(ctx,names),s=>Progress(s),token);
+                if(item.WrappedVehicle)return await ctx.EnqueueVehicle(item.Source,Ask,token);
                 Progress("检查模组格式和依赖");
                 await ctx.Enqueue(paths,true);
                 return "已读取安装队列";

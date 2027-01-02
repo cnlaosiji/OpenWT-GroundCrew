@@ -181,6 +181,7 @@ sealed partial class LaunchDiagnostics
     internal string Failed(Exception ex)
     {
         result="失败";
+        if(ex is ModGateProblem problem)first=new("mod-review",problem.Message,"请在模组管理核对当前组合后重试。");
         if(ex is System.ComponentModel.Win32Exception win){
             first=win.NativeErrorCode switch{
                 2 or 3=>Known("FileNotFoundError"),5=>Known("PermissionError"),32=>Known("WinError 32]"),_=>null

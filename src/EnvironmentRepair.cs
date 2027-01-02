@@ -61,7 +61,7 @@ sealed partial class OpenWt
             if(!undo&&missing.FirstOrDefault(p=>p is Receipt or Intent or Registry or Config) is {} file)
                 intro+=" 未找到 "+Label(file)+"。";
             string effect=undo?(movesAi?"将从备份还原 AI 主包和相关文件。":"仅还原本次备份涉及的文件。"):
-                movesAi?"先备份，再移出陆战 AI 2.1.3 主包并还原配套。可撤回，继续使用需重新安装 AI。":
+                movesAi?"先备份，再移出陆战 AI 主包并还原配套。可撤回，继续使用需重新安装 AI。":
                 code=="env_registry"?"先备份，再恢复模组登记，保留现有 AI 和开关。":
                 "先备份，再恢复 0.1.8 核心文件，清理残留 AI 配套。";
             string action=undo?"确认撤回":"确认修复";
@@ -89,7 +89,7 @@ sealed partial class OpenWt
             var library=await Tool(ModTool,["library"]);
             Require(library.Flag("ok")&&!library.Rows("mods").Any(m=>m.Str("error")!=""||m.Flag("missing")),"模组库仍有异常。");
             trace.Add("0.1.8、配套与模组库复查通过");
-            Finish("环境修复完成",movesAi?"已备份并移出陆战 AI 2.1.3，配套复查通过。如需继续使用，请重新安装。":code=="env_registry"?"模组登记已恢复，启动前复查通过。":"已清理 AI 残留配套，启动前复查通过。需要时可重新安装陆战 AI。");
+            Finish("环境修复完成",movesAi?"已备份并移出陆战 AI，配套复查通过。如需继续使用，请重新安装。":code=="env_registry"?"模组登记已恢复，启动前复查通过。":"已清理 AI 残留配套，启动前复查通过。需要时可重新安装陆战 AI。");
         }
         catch(Exception ex) when(ex is not OutOfMemoryException){
             var reason=Failure(ex,stage);

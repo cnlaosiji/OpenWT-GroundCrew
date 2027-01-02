@@ -680,7 +680,7 @@ def inert_report(root,raw,doc,mgr):
     return encoded({**saved,'report':live})==encoded(doc)
 
 
-def independent_launch(root,raw,mgr,doc,rows):
+def independent_launch(root,raw,mgr,doc,rows,*,visuals=()):
     # 213 + 018. Never create a write plan. Keep the actual live document
     # intact and require both historical hashes on a separate projection.
     version,saved,installed=install_history(root,raw)
@@ -716,6 +716,10 @@ def independent_launch(root,raw,mgr,doc,rows):
     reviewed={}
     checked={}
     for name in changes:
+        if name in visuals:
+            original_sources.pop(name+'.zip')
+            removed[name]={}
+            continue
         entries=[r for r in rows if r.get('id')==name]
         if len(entries)!=1 or type(switches[name])!=bool:
             return None
@@ -737,6 +741,8 @@ def independent_launch(root,raw,mgr,doc,rows):
             if not all(item.get('type')=='vehicle' for item in res.values()):
                 return None
             entry={**enabled,'enabled':False}
+        if visuals and (not manifest.get('vehicles') or not all(v['type']=='vehicle' for v in res.values())):
+            return None
         if (entry.get('missing') or entry.get('error') or entry.get('dependencies') or
             entry.get('_backendScripts') or manifest.get('patches') or manifest.get('apiVersion') not in (1,2) or
             not res or key not in sources or not key.lower().endswith('.zip') or
@@ -1311,6 +1317,9 @@ def transaction(root,op,before,after,fault=None,notice=None,proof=None):
         need(local_files(root)==before,'上锁后文件变化')
         protected(root)
         if op=='cleanup':need(cleanup_plan(root,before)==(after,proof),'模组状态变化')
+        if op=='rollback' and proof:
+            import mod_manager as mgr
+            need(proof==['emptyReplay',sha(before[REG])] and empty_return(root,before,mgr)==after,'回退前选择变化')
         for n in LIVE:
             if after[n]==before[n]:continue
             need(read(root/n)==before[n],'写入时文件变化 '+n)
@@ -1327,7 +1336,8 @@ def transaction(root,op,before,after,fault=None,notice=None,proof=None):
             load_install(root,after)
         else:
             import mod_manager as mgr
-            if after[REG] is not None:check_current(root,mgr,after)
+            if after[REG] is not None and not (op=='rollback' and stock_return(root,mgr,after,submitted=True)):
+                check_current(root,mgr,after)
         if op=='cleanup':
             need(cleanup_plan(root,before)==(after,proof),'清理期间其他模组或设置发生变化')
         need(notice_hash(root)==notice,'提示模组在提交期间发生变化')
@@ -1336,6 +1346,44 @@ def transaction(root,op,before,after,fault=None,notice=None,proof=None):
         recover(root)
         raise
     return tid
+# SPDX-License-Identifier: GPL-3.0-only
+# The shipped 1.0.2 registry predates serialization of the SDK's default
+# compatMode. Only an exact restore of both files is eligible.
+STOCK_REG_SHA='80d43d55ce33a5d9d8bfca1bbaf945294f1e45a05cf11b5d4702167d8d8ef84a'
+STOCK_CFG_SHA='050492436b805f329583cb399d80122ee1e074a25a102fa6578ccf9e2a9d721f'
+STOCK_VIEW_SHA='e68aa5a7aadcc5d6b50c8748d4baa195cf70557458f7f3ab87566e9f9b14cdbb'
+
+def stock_return(root,mgr,target,*,submitted):
+    if target[REG] is None or target[PKG] is not None:return False
+    prior=strict_object(target[REG])
+    if prior.get('loaded'):return False
+    if 'compatMode' in prior:
+        if digest(target[CONFIG])==STOCK_CFG_SHA:
+            need(prior['compatMode'] is True,'原始登记的兼容选项不一致。')
+        return False
+    # Do not reinterpret previous builds, modified defaults, settings or
+    # other players' historical registries as a factory installation.
+    need(digest(target[REG])==STOCK_REG_SHA and digest(target[CONFIG])==STOCK_CFG_SHA
+         and target[RECEIPT] is None and classify(hashes(target))=='clean',
+         '无法核实安装前的空库登记，已停止回退。')
+    expected={**prior,'compatMode':True}
+    cfg=strict_object(target[CONFIG])
+    need(same_json(cfg,{'apiVersion':1,'enabled':{}}),'原始启用配置异常')
+    sources={} if submitted else {MOD:root/PKG}
+    need(mgr.sources_for(root)==sources,'模组文件已变化，请刷新后再试。')
+    def validate(preview):
+        doc,rows,_=preview
+        verify_preview(mgr,doc,rows)
+        need(not rows and same_json(doc,expected) and
+             sha(json.dumps(doc,sort_keys=True,ensure_ascii=False).encode())==STOCK_VIEW_SHA,
+             '原始空库与原生预检不一致，已停止回退。')
+    validate(mgr.preview(root,sources={},settings=cfg,isolated=True))
+    if submitted:
+        validate(mgr.preview(root))
+        need(mgr.sources_for(root)==sources and local_files(root)==target,'回退后文件或模组选择变化')
+    return True
+
+
 def action(root,folder,op,token=None,fault=None):
     root=check_path(Path(root).absolute())
     folder=check_path(Path(folder).absolute())
@@ -1356,9 +1404,14 @@ def action(root,folder,op,token=None,fault=None):
             kind,opName,enabled='clean','cleanup',False
         elif op in ('preview-rollback','rollback'):
             before=local_files(root)
-            after=load_install(root,before)
             import mod_manager as mgr
-            check_current(root,mgr,before)
+            try:after=load_install(root,before)
+            except (OtherSelection,ConfigForm) as old:
+                try:after=empty_return(root,before,mgr)
+                except (ValueError,KeyError,TypeError,IndexError):raise old
+                proof=['emptyReplay',sha(before[REG])]
+            else:check_current(root,mgr,before)
+            stock_return(root,mgr,after,submitted=False)
             kind=classify(hashes(after))
             opName='rollback'
             enabled=None if not after[PKG] else (OWNER in json.loads(after[REG] or b'{}').get('loaded',[]))
@@ -1372,6 +1425,7 @@ def action(root,folder,op,token=None,fault=None):
                     installed=bool(after[PKG]),paired=opName=='install' or kind in PAIRED,
                     canRollback=opName=='install' or kind in PAIRED,
                     enabled=enabled,changed=[n for n in PATHS if before[n]!=after[n]],token=plan_id)
+        if opName=='rollback' and proof:report['historyRollback']=True
         if op.startswith('pre'):return report
         need(token==plan_id,'预检过期，请重新预检')
         if before==after:return dict(report,result='unchanged')
@@ -1510,6 +1564,7 @@ def reason_for(result):
     msg=result.get('rollbackReason') or result.get('message','')
     if state in ('busy','session_busy','recovery_required'):return 'busy'
     if state in ('conflict','inactive'):return 'conflict'
+    if state=='registry_pending' and result.get('visualReview') is True:return 'selection'
     if state in ('registry_pending','missing_receipt'):return 'registry' if state=='registry_pending' else 'receipt'
     if state in ('cache_invalid','mount_unknown'):return 'cache'
     for code,keys in [
@@ -1602,7 +1657,1042 @@ def current_only(root,raw,mgr,doc,rows):
     return 'nativeCurrent'
 
 
-def inspect_status(root):
+# L-07-P. Read-only, separate from status, ordinary prelaunch and rollback.
+def checked_sights(root,blob,mid):
+    # SPDX-License-Identifier: GPL-3.0-only
+    """Local data-only WT resource importer. Never extracts source paths."""
+    import argparse
+    import hashlib
+    import io
+    import json
+    import os
+    from pathlib import Path
+    import re
+    import stat
+    import struct
+    import sys
+    import unicodedata
+    import zipfile
+    import zlib
+
+    MIB = 1 << 20
+    ROOTS = {"userskins": ("skin","skins","UserSkins"),
+             "usersights": ("sight","sights","UserSights"),
+             "usermissions": ("mission","userMissions","UserMissions"),
+             "sound": ("sound","sounds","sound")}
+    TEXTURES = {"dds","ddsx","tga","png","jpg","jpeg","avif"}
+    SPECIAL = {"mod.json","adapter.json","patch-manifest.json","catalog.json","catalog.json.sig",
+               "groundcrew-mods.json","groundcrew-mods-v2.json","fixes-catalog.json","fixes-catalog.json.sig",
+               "delta.json","artifacts.json","openwtlauncher.exe","wop.fc.zip","wop.fc.adapter.zip",
+               "openwtfixes.exe","groundcrew.fixes.v1_0_2.zip"}
+    DOC = re.compile(r"(?:read[ _-]?me|license|credits|changelog|说明|使用说明|安装说明|必读|请先阅读|自述|更新日志)(?:[ _-](?:cn|zh|en|中文|english))?(?:\.txt|\.md)?",re.I)
+    RESERVED = re.compile(r"(?:con|aux|prn|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])(?:\..*)?",re.I)
+
+    class Reject(Exception): pass
+    class Route(Reject): pass
+
+    def need(ok,msg):
+        if not ok:
+            raise Reject(msg)
+
+    def digest(b):
+        return hashlib.sha256(b).hexdigest()
+
+    def safe(path):
+        parts=path.split("/")
+        need(len(path.encode())<=220 and len(parts)<=12,"路径过长或层级过深")
+        for p in parts:
+            need(p and p==p.strip() and not p.endswith(".") and p.isprintable()
+                 and not any(c in p for c in '\\:*?"<>|~') and not RESERVED.fullmatch(p)
+                 and unicodedata.normalize("NFC",p)==p,"不安全的相对路径")
+        return parts
+
+    def local(p):
+        need(all(":" not in part for part in p.parts[1:]),"不允许备用数据流")
+        need(not str(p).startswith(("//","\\\\")) and ".." not in p.parts,"仅支持本地普通路径")
+        for x in [*reversed(p.parents),p]:
+            s=x.lstat()
+            need(not stat.S_ISLNK(s.st_mode) and not getattr(s,"st_file_attributes",0)&1024,"不支持链接或重解析点")
+        return s
+
+    def read_source(p):
+        st=local(p)
+        need(stat.S_ISREG(st.st_mode) and st.st_nlink==1,"需要普通 ZIP 文件")
+        if p.suffix.lower() in {".openwt",".wop",".openwtidx",".wopidx"} or p.name.lower() in SPECIAL:
+            raise Route("使用原生或专用导入入口")
+        need(p.suffix.lower()==".zip" and 22<=st.st_size<=256*MIB,"只支持不超过 256 MiB 的 ZIP")
+        with p.open("rb") as f:
+            need(os.path.samestat(st,os.fstat(f.fileno())),"文件已变动")
+            blob=f.read(st.st_size+1)
+        need(len(blob)==st.st_size and blob.startswith(b"PK\x03\x04"),"ZIP 不完整或带有前置内容")
+        pos=blob.rfind(b"PK\x05\x06",max(0,len(blob)-65557))
+        need(0<=pos<=len(blob)-22,"缺少 ZIP 索引")
+        disk,start,num,count,size,offset,comment=struct.unpack_from("<4H2IH",blob,pos+4)
+        need(not disk and not start and 0<num==count<=1024 and size<=MIB and
+             offset+size==pos and pos+22+comment==len(blob),"索引异常、条目过多或不支持分卷和 ZIP64")
+        return blob,count
+
+    def inventory(z,count):
+        need(len(z.infolist())==count,"索引条目数不符")
+        total=0
+        files={}
+        seen=set()
+        prefixes={}
+        for i in z.infolist():
+            name=i.orig_filename
+            need(name==i.filename and not (i.flag_bits & ~0x80e) and
+                 i.compress_type in (0,8),"非法名称、加密或不支持的压缩方式")
+            if not i.flag_bits&0x800 and not name.isascii():
+                name=name.encode("cp437").decode("gbk")
+            parts=safe(name.removesuffix("/"))
+            need(not any(re.search(r"(?i)\.(?:exe|dll|cmd|vbs|bat|js|ps1|nut|das|py|lua|sh)\.",p) for p in parts),"疑似双后缀程序")
+            kind=stat.S_IFMT(i.external_attr>>16)
+            need(not i.external_attr&0x400 and kind in (0,stat.S_IFDIR if i.is_dir() else stat.S_IFREG),
+                 "不支持链接或特殊文件")
+            key="/".join(parts).casefold()
+            need(key not in seen,"重复路径")
+            seen.add(key)
+            for n in range(1,len(parts)+1):
+                path="/".join(parts[:n])
+                desc=(path,n<len(parts) or i.is_dir())
+                need(prefixes.setdefault(path.casefold(),desc)==desc,"文件与目录冲突或大小写不一致")
+            total+=i.file_size
+            need(total<=256*MIB and i.file_size<=128*MIB and
+                 i.file_size<=max(1,i.compress_size)*200,"文件大小或压缩比异常")
+            if i.is_dir():
+                need(i.file_size==0,"目录含数据")
+            else:
+                need(i.file_size>0,"存在空文件")
+                files["/".join(parts)]=i
+        if any(p.split("/")[-1].lower() in SPECIAL or p.lower().endswith((".openwt",".wop",".openwtidx",".wopidx")) for p in files):
+            raise Route("检测到原生清单或特殊包，请使用原导入流程")
+        return files
+
+    def text(raw):
+        need(b"\x00" not in raw,"需要文本文件")
+        try:
+            return raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            return raw.decode("gbk")
+
+    def blk(raw):
+        need(len(raw)<=4*MIB,"BLK 过大")
+        s=text(raw)
+        need(not re.search(r'(?i)\b(?:dofile|loadfile|scripting|scripts|scriptPath|import|require|dependencies|external|extends|include_once)\b|[a-z]:[/\\]|\.(?:lua|xml|json|csv|vromfs|dxp|fsb|webp|mp3|ogg|wav)\b',s),"存在未核实的外部依赖")
+        need(not re.search(r'(?i)(?:\binclude\b|#include|import\s+|require\s*\(|\b(?:script|scriptfile|dependency|dependencies|preset|texturefile)\b|https?://|\.\.[/\\]|\.(?:nut|das|py|js|dll|exe|blk|bank|vromfs|grp|bin)\b)',s),
+             "BLK 含外部引用、预设或脚本，需人工核对")
+        return s
+
+    # Sights use the original ZIP inventory guard. Never execute or import code from an input.
+    class SightError(Reject):
+        def __init__(self,code,reason,**meta):
+            self.meta=meta
+            self.code=code
+            super().__init__(reason)
+
+    def reject_preset():
+        raise SightError("preset","这是新版炮镜预设。当前 OpenWT 无法把预设完整写入瞄具表，请选择传统分划 BLK。")
+
+    PRESET_DIRS={"tank_sight_presets","tanksightpresets","tank_sight_preset","tanksightpreset","presets","preset","炮镜预设","瞄具预设"}
+    NON_RESOURCE={"offline_tank_sights.blk","config.blk","profile.blk","tanksights.blk","settings.blk","controls.blk","user.blk","system.blk","hangar.blk","localization.blk","mission.blk"}
+    NOT_SIGHT={"offline","clientdata","win32","win64","server","scripts","script","save","saves","vromfs","gamedata","custom_units","hooks","config","missions","content","levels","hangars","lang","mods-runtime","units","vehicles"}
+    EXTRA_DOC=re.compile(r"(?:read[ _-]?me|说明|必读|说明书|安装|使用|安装方法|安装教程|使用方法|使用教程|如何安装|安装须知|注意事项|更新说明|安装说明|使用说明|瞄具说明|鸣谢|read this|info|install(?:ation)?|instructions|how to install|how to use|license|licence|credits|changelog)(?:[ _.()-][\w() .-]{0,48})?\.(?:txt|md)",re.I)
+    PREVIEW=re.compile(r"(?:preview|cover|screenshot|sample|thumbnail|thumb|showcase|example|效果|效果图|封面|示意图|截图|预览|预览图|展示图|样例|演示)(?:[-_ ()0-9.]{0,16})\.(?:png|jpe?g|webp)",re.I)
+    PRESET_KEYS={"tanksightpresets","tanksightpreset","crosshair","sightpreset","customsight","reticleoverride","turret","gunready","fov","rangefinder","crosshairnvcolor","crosshairthermalcolor","crosshairname","crosshairfile","sightname","preset","bullettypepreset"}
+    DRAW_BLOCKS={"drawlines","drawtexts","drawcircles","drawquads","drawtriangles","crosshair_distances","crosshair_hor_ranges","ballistics"}
+    BLOCKS=DRAW_BLOCKS|{"matchexpclass","matchunit","matchunittype"}
+    PARAMS={
+        "b":set("drawcentrallinevert drawcentrallinehorz drawadditionalLines drawdistancecorrection drawsightmask applycorrectiontogun rangefinderusethousandth usesmoothedge drawupward".lower().split()),
+        "r":set("fontsizemult linesizemult rangefindertextscale rangefinderverticaloffset rangefinderhorizontaloffset detectallytextscale textshift".split()),
+        "c":set("crosshaircolor crosshairlightcolor rangefinderprogressbarcolor1 rangefinderprogressbarcolor2".split()),
+        "p2":set("crosshairhorvertsize crosshairdisthorsizemain crosshairdisthorsizeadditional distancecorrectionpos detectallyoffset distancepos textpos".split()),
+        "t":{"thousandth"},"i":{"textalign"}
+    }
+    MISC={"textalign","fontsizemult","linesizemult","usesmoothedge","textpos","textshift","drawupward","crosshaircolor","crosshairlightcolor"}
+    BARE_KEY=re.compile(r"[A-Za-z0-9_+.-]+")
+    NUMBER=re.compile(r"[+-]?(?:0[xX][0-9a-fA-F]+|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?[fF]?)")
+    HEXCOLOR=re.compile(r"#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?")
+    DENY=re.compile(r"(?i)(?:\b(?:include(?:_once)?|import|require|script(?:ing|file|path|s)?|external|extends|dependency|dependencies|loadfile|dofile|texturefile|url)\b|[a-z]+://|\.\.[/\\]|[a-z]:[/\\]|\.(?:blk|dds[x]?|png|jpe?g|tga|avif|webp|pyc?|nut|das|js|lua|exe|dll|cmd|ps1|bat|xml|json|csv|vromfs|dxp|bank|fsb|mp3|ogg|wav|grp|bin|zip)\b)")
+    UNSAFE_BLOCKS={"mission_settings","mission","triggers","replace_tex","set_tex","config","graphics","video","network","script","hooks","preset","weapon","level","include","gamedata","units","assets","sound","controls","profile","texture","dependencies"}
+    # Parse a bounded text subset here. The adapter must also work outside an installed SDK.
+    def check_sight(raw):
+        need(0<len(raw)<=4*MIB,"分划文件为空或超过 4 MiB")
+        need(not raw.startswith((b"MZ",b"PK\x03\x04",b"\x7fELF",b"#!")) and raw[0] not in range(1,6),"仅支持文本分划 BLK")
+        try:
+            s=text(raw)
+        except UnicodeDecodeError:
+            raise Reject("请使用 UTF-8 或 GBK 文本分划")
+        # Only skip comments at grammar boundaries. Never delete substrings from quoted text.
+        # Dependency checks belong to decoded identifiers and string values, not the full file.
+        need(not re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]",s),"分划中存在非法控制字符")
+        n=len(s)
+        pos=0
+        tokens=0
+        features=set()
+        root_keys=set()
+        def skip(chars):
+            nonlocal pos
+            while pos<n:
+                if s[pos] in chars:
+                    pos+=1
+                elif s.startswith("/*",pos):
+                    end=s.find("*/",pos+2)
+                    need(end>=0,"分划的注释没有闭合")
+                    pos=end+2
+                elif "\n" in chars and s.startswith("//",pos):
+                    end=s.find("\n",pos+2)
+                    pos=n if end<0 else end+1
+                else:
+                    return
+        def quoted():
+            nonlocal pos
+            quote=s[pos]
+            pos+=1
+            out=[]
+            while pos<n:
+                c=s[pos]
+                pos+=1
+                if c==quote:
+                    return "".join(out)
+                if c=="~" and pos<n:
+                    c=s[pos]
+                    pos+=1
+                out.append(c)
+            raise Reject("分划的引号没有闭合")
+        def item(pattern):
+            nonlocal pos
+            m=pattern.match(s,pos)
+            need(m is not None,"无法解析分划字段或数值")
+            pos=m.end()
+            return m[0]
+        def numeric(kind,t):
+            need(len(t)<=64,"分划数值过长")
+            if kind in ("i","i64","ip2","ip3","ip4"):
+                num=int(t,0) if "0x" in t.lower() else int(float(t))
+                bits=64 if kind=="i64" else 32
+                need(-(1<<(bits-1))<=num<(1<<(63 if bits==64 else 32)),"分划数值越界")
+            else:
+                val=float(t[:-1] if t.endswith(("f","F")) and kind!="c" else t)
+                need(abs(val)<=3.4028234663852886e38,"分划数值越界")
+        def value(kind,key,section):
+            nonlocal pos
+            while pos<n and s[pos] in " \t":
+                pos+=1
+            need(pos<n,"分划字段缺少内容")
+            if kind=="t":
+                need(key in {"text","thousandth","bullettype","triggergroup","bulletname"},"分划引用无法确认")
+                v=quoted() if s[pos] in "\"'" else item(BARE_KEY)
+                # A short display-only marking (e.g. 1/2) is valid in a text primitive.
+                marking=section=="text" and key=="text" and re.fullmatch(r"[A-Z0-9]{1,6}/[0-9][A-Z0-9]{0,5}",v)
+                need(len(v)<=2048 and not DENY.search(v) and
+                     (marking or not re.search(r"[/\\]|::|\$\(|[\x00-\x08]",v)),"分划文本包含路径或外部引用")
+            elif kind=="b":
+                v=quoted() if s[pos] in "\"'" else item(BARE_KEY)
+                need(v.lower() in {"yes","no","true","false","on","off","0","1"},"分划布尔值无效")
+            elif kind=="c" and s[pos]=="#":
+                item(HEXCOLOR)
+            elif kind=="c" and s[pos:pos+2].lower()=="0x":
+                need(0<=int(item(NUMBER),16)<=0xffffffff,"颜色超出范围")
+            else:
+                arity={"r":1,"i":1,"i64":1,"p2":2,"p3":3,"p4":4,"ip2":2,"ip3":3,"ip4":4,"c":3,"m":12}
+                need(kind in arity,"无法解析分划参数类型")
+                for _ in range(arity[kind]):
+                    skip(" \t,[]()")
+                    numeric(kind,item(NUMBER))
+                if kind=="c":
+                    keep=pos
+                    skip(" \t,[]()")
+                    if NUMBER.match(s,pos):
+                        numeric(kind,item(NUMBER))
+                    else:
+                        pos=keep
+                while pos<n and s[pos] in " \t])":
+                    pos+=1
+        def body(depth,section):
+            nonlocal pos,tokens
+            need(depth<=24,"分划嵌套过深")
+            count=0
+            while True:
+                skip(" \t\r\n;")
+                if pos==n:
+                    need(depth==0,"分划区块未闭合")
+                    return count
+                if s[pos]=="}":
+                    need(depth>0,"分划区块不匹配")
+                    pos+=1
+                    return count
+                key=quoted() if s[pos] in "\"'" else item(BARE_KEY)
+                need(BARE_KEY.fullmatch(key) and len(key)<=128,"非法分划字段名")
+                key=key.lower()
+                tokens+=1
+                need(tokens<=65536,"分划字段过多")
+                skip(" \t\r\n;")
+                need(pos<n,"分划字段不完整")
+                if key.replace("_","") in PRESET_KEYS or key=="bullettype" and depth==0:
+                    reject_preset()
+                need(key not in UNSAFE_BLOCKS and not DENY.search(key),"含非分划内容或外部依赖")
+                if depth==0:
+                    root_keys.add(key)
+                if s[pos]=="{":
+                    if section in DRAW_BLOCKS:
+                        children_for={"drawlines":{"line"},"drawtexts":{"text"},"drawcircles":{"circle"},
+                            "drawquads":{"quad"},"drawtriangles":{"triangle"},"ballistics":{"bullet"},
+                            "crosshair_distances":{"distance"},"crosshair_hor_ranges":{"range"}}
+                        need(key in children_for[section],"分划绘图区块与元素不匹配")
+                    if depth==0:
+                        need(key in BLOCKS,"含未知顶层区块，无法确认为传统分划")
+                    else:
+                        need(key in {"line","text","quad","triangle","circle","distance","bullet","range","crosshair_distances","crosshair_hor_ranges","ballistics","point"},"无法确认嵌套的分划区块")
+                    pos+=1
+                    children=body(depth+1,key)
+                    count+=int(children>0)
+                    continue
+                need(s[pos]==":","分划字段缺少类型")
+                pos+=1
+                skip(" \t\r\n;")
+                kind=item(BARE_KEY)
+                skip(" \t\r\n;")
+                need(pos<n and s[pos]=="=","分划字段缺少等号")
+                pos+=1
+                if depth==0:
+                    need(key in PARAMS.get(kind,set()),"不是支持的传统分划参数或参数类型不匹配")
+                    if key not in MISC:
+                        features.add(key)
+                if depth>0:
+                    shapes={"line":("line","p4"),"circle":("diameter","r"),"text":("text","t"),
+                            "quad":("tl","p2"),"triangle":("a","p2"),"bullet":("bullettype","t"),
+                            "distance":("distance","p3"),"crosshair_distances":("distance","p3"),
+                            "crosshair_hor_ranges":("range","p2"),"drawlines":("line","p4")}
+                    if shapes.get(section)==(key,kind):
+                        features.add(section)
+                if key=="line":
+                    need(kind=="p4","线段坐标须为四个数值")
+                value(kind,key,section)
+                count+=1
+        body(0,"")
+        if not features and root_keys.intersection({"crosshaircolor","crosshairlightcolor"}):
+            raise SightError("ambiguous","只有颜色或样式设置，不能确认是独立分划。请选择包含分划内容的 BLK。")
+        need(features,"未识别到传统瞄具分划，请检查 BLK 内容")
+
+        return sorted(root_keys & {"matchexpclass","matchunit","matchunittype"})
+
+    def read_units(catalog):
+        p=Path(catalog) if catalog else Path.cwd()/"data"/"unit-catalog-263.json"
+        if not p.exists() and catalog is None:
+            return set(),set()
+        st=local(p.absolute())
+        need(stat.S_ISREG(st.st_mode) and st.st_size<=16*MIB,"不能核实本地载具表")
+        with p.open('rb') as stream:
+            raw=stream.read(16*MIB+1)
+        need(len(raw)==st.st_size,"载具表读取期间发生变化")
+        need(digest(raw)=="349290c8aa42c3264bd0e0ad5cdc5be68766c561ecac0a98afc20d4327da6126","陆战载具表与 OpenWT 1.0.2 不匹配")
+        rows=json.loads(raw)["units"]
+        need(isinstance(rows,dict),"无法读取载具表")
+        all_ids={key.lower() for key in rows}
+        ground={key.lower() for key,row in rows.items() if row.get("shopGroup")=="army" and re.fullmatch(r"[a-zA-Z0-9_+-]{1,128}",key)}
+        return all_ids,ground
+
+    def suggest(parts,all_ids,ground,loose):
+        folders=[p.casefold() for p in parts[:-1]]
+        if set(folders)&PRESET_DIRS:
+            reject_preset()
+        need(not set(folders)&NOT_SIGHT,"该目录属于配置或其他游戏资源，不能作为分划导入")
+        need(folders.count("usersights")<=1,"出现多层 UserSights，请先确认目录范围")
+        explicit="usersights" in folders
+        below=folders[folders.index("usersights")+1:] if explicit else folders
+        matches=[p for p in below if p=="all_tanks" or p in all_ids]
+        need(len(set(matches))<=1,"同一路径声明了多个车辆范围，请拆分后导入")
+        if matches:
+            return matches[0],matches[0]!="all_tanks" and matches[0] not in ground
+        if below:
+            possible=below[0] if explicit else below[-1]
+            if possible not in {"sights","all","common","通用","全部","全车通用","通用瞄具"} and (
+                    explicit or not loose and re.fullmatch("[a-z][a-z0-9_+-]*_[a-z0-9_+-]+",possible)):
+                return possible,True
+        return "",False
+
+    def sight_group(items,scope,catalog,loose=False,override=None):
+        known,ground=read_units(catalog)
+        force=override is not None
+        need(not force or scope=="auto","整包改范围与补齐默认范围不能同时使用")
+        requested=(override if force else scope).lower()
+        need(not force or requested!="auto","请明确选择整包的新范围")
+        if requested not in ("auto","all_tanks") and requested not in ground:
+            raise SightError("scope_invalid","目标必须是通用或本机载具表中存在的陆战载具。")
+        data={}
+        details=[]
+        pending=[]
+        warnings=[]
+        unresolved=[]
+        original=set()
+        for parts,raw in items:
+            leaf=parts[-1]
+            need(leaf.lower().endswith(".blk") and len(leaf)>4 and leaf.lower() not in NON_RESOURCE,"请使用独立分划 BLK，不能导入系统配置或整张瞄具表")
+            name=leaf if loose else "/".join(parts)
+            selected,unknown=suggest(parts,known,ground,loose)
+            try:
+                filters=check_sight(raw)
+            except SightError:
+                raise
+            except Reject as exc:
+                raise Reject(leaf+"："+str(exc)) from exc
+            except (ValueError,OverflowError,struct.error):
+                raise Reject(leaf+"：分划字段或数值无法解析")
+            if unknown:
+                unresolved.append(selected)
+                selected=""
+            if selected:
+                original.add(selected)
+            pending.append((name,leaf,selected,raw,filters,unknown))
+        all_filters=sorted({k for row in pending for k in row[4]})
+        missing=sum(not row[2] for row in pending)
+        meta=dict(originalScopes=sorted(original),scopeOverridden=force,
+                  hasFilters=bool(all_filters),filterKeys=all_filters,hasUnassigned=bool(missing),requiresScope=bool(unresolved and requested=="auto"),unknownCount=len(unresolved),
+                  unassignedCount=missing,sightCount=len(pending))
+        if requested=="auto" and unresolved:
+            provisional=[dict(source=name,scope=selected or ("" if unknown else "all_tanks"),originalScope=selected,explicit=bool(selected),
+                              unknown=unknown,needsScope=unknown,
+                              defaulted=not selected,overridden=False,hasFilters=bool(keys),filterKeys=keys)
+                         for name,leaf,selected,raw,keys,unknown in pending]
+            raise SightError("scope_required","无法识别目录中的陆战车型，请选择有效车型或通用范围。已有合法范围将保留。",
+                             kind="sight",sights=provisional,scopes=sorted(original),scopeDefaulted=True,**meta)
+        if force:
+            warnings.append("已按选择设置整包适用范围，原文件内的车型限制不会改变。")
+        elif unresolved:
+            warnings.append("已将无法识别的范围改为所选范围。")
+        if all_filters:
+            warnings.append("分划含车型筛选，通用范围也会保留原有筛选。")
+        seen=set()
+        symbols=set()
+        for name,leaf,selected,raw,filters,unknown in pending:
+            target=requested if force or unknown else selected or "all_tanks"
+            need(target=="all_tanks" or target in ground,"目标车辆范围不受支持")
+            safe(target)
+            key=(target,leaf.casefold())
+            need(key not in seen,"同一车辆范围存在同名分划，请重命名后再导入")
+            seen.add(key)
+            # OpenWT sanitizes the *entire* mod-prefixed stem. Chinese stems can collapse.
+            stem=leaf[:-4]
+            symbol=re.sub("[^a-zA-Z0-9_]+","_",stem).rstrip("_").lower()
+            if (target,symbol) in symbols:
+                suffix="_s"+digest(leaf.encode())[:12]
+                leaf=stem+suffix+leaf[-4:]
+                symbol=re.sub("[^a-zA-Z0-9_]+","_",leaf[:-4]).rstrip("_").lower()
+                if "已区分游戏内名称相同的分划。" not in warnings:
+                    warnings.append("已区分游戏内名称相同的分划。")
+            need((target,symbol) not in symbols,"分划名称规范化后冲突，请重命名")
+            symbols.add((target,symbol))
+            path=f"UserSights/{target}/{leaf}"
+            safe(path)
+            need(path.casefold() not in {p.casefold() for p in data},"目标路径重复")
+            data[path]=raw
+            details.append(dict(source=name,path=path,scope=target,originalScope=selected,explicit=bool(selected),
+                                unknown=unknown,needsScope=unknown,overridden=force,defaulted=not force and not selected,hasFilters=bool(filters),filterKeys=filters))
+        details.sort(key=lambda row:row["path"])
+        scopes=sorted({d['scope'] for d in details})
+        meta.update(sights=details,scope=scopes[0] if len(scopes)==1 else "mixed",scopes=scopes,sightCount=len(details),
+                  scopeDefaulted=any(d['defaulted'] for d in details),warnings=warnings)
+        return dict(sorted(data.items())),meta
+
+
+    need(len(blob)<=16*MIB,'分划包过大')
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        entries=z.infolist()
+        need(2<=len(entries)<=33 and entries[0].filename=='mod.json','分划清单不匹配')
+        items=[]
+        for item in entries[1:]:
+            path=safe(item.filename)
+            need(len(path)==3 and path[0]=='UserSights' and item.compress_type==0 and
+                 item.file_size<=4*MIB and item.file_size==item.compress_size,'分划路径不符')
+            items.append((path,z.read(item)))
+    data,meta=sight_group(items,'auto',root/'data/unit-catalog-263.json')
+    need(not meta['unknownCount'] and not meta['hasUnassigned'],'分划范围不明确')
+    from core.user_sights import parse_sight_blk
+    h=hashlib.sha256()
+    for name,raw in data.items():
+        parse_sight_blk(raw)
+        h.update(name.encode()+b'\0'+hashlib.sha256(raw).digest())
+    need(mid=='live_sight_'+h.hexdigest()[:20],'分划标识不符')
+    manifest=dict(apiVersion=2,id=mid,name=('瞄具 · '+next(iter(data)).split('/')[-1])[:96],
+                  version='1.0.0',defaultEnabled=False,dependencies=[],assets={'sights':list(data)})
+    canonical=io.BytesIO()
+    with zipfile.ZipFile(canonical,'w') as z:
+        for name,raw in [('mod.json',json.dumps(manifest,ensure_ascii=False,indent=2).encode()),*data.items()]:
+            z.writestr(zipfile.ZipInfo(name),raw)
+    need(canonical.getvalue()==blob,'仅支持原样转换的纯分划包')
+    return data
+
+def sight_history(mgr,saved,installed,old,current,doc,mid):
+    # Cold SDK previews deliberately do not read the prior registry. Reproduce
+    # only inert rows proven to predate this AI installation (vehicle_mods_263).
+    live=doc['missingResources']
+    baseline=current['missingResources']
+    if same_json(live,baseline):
+        need(sha(encoded(old))==installed[REG] and same_json(current,doc),'历史或冷预演不符')
+        return old
+    need(saved[REG] and same_json(old['missingResources'],baseline)
+         and same_json({**doc,'missingResources':baseline},current),'活动选择与冷预演不符')
+    prior=strict_object(saved[REG])
+    need(prior['apiVersion']==1 and not prior['loaded'] and not prior['resources'] and
+         not prior['conflicts'] and not prior['reverse'],'历史不是空选择')
+    history=prior['missingResources']
+    extra=history.keys()-baseline.keys()
+    need(0<len(extra)<=128 and live.keys()==history.keys() and same_json(live,history)
+         and all(same_json(live[k],v) for k,v in baseline.items()),'历史来源或原生资源不符')
+    for rid in extra:
+        item=history[rid]
+        owner=item['owner']
+        need(mgr.loader.mod_graph.valid(owner) and owner.casefold() not in {OWNER,NOTICE,*mid,'core'}
+             and item['type'] in ('vehicle','archive.override') and independent_resource(mgr,owner,rid,item),
+             '历史条目类型或来源异常')
+        if item['type']=='archive.override':
+            data=item['data']
+            need(data['source'].endswith('.csv') and not data['source'].startswith('/') and
+                 all(p not in ('','.','..') for n in (data['source'],data['target']) for p in n.split('/')),
+                 '历史语言路径不符')
+        for view in (old,current,doc):
+            need(owner not in view['loaded'] and rid not in view['resources'] and not view['reverse'].get(rid)
+                 and rid not in view.get('missingOptional',{}) and item.get('nativeId') not in view['units']
+                 and not any(r.get('owner')==owner or rid in r.get('required',[]) or rid in r.get('optional',[])
+                             for r in view['resources'].values()),'历史条目仍有活动引用')
+    # Preserve the SDK's insertion order, including the original order of
+    # historic entries. No reprioritisation or removal of loaded resources.
+    replay={**old,'missingResources':history|old['missingResources']}
+    need(sha(encoded(replay))==installed[REG] and same_json({**current,'missingResources':history|baseline},doc),
+         '重演后安装摘要或当前选择不符')
+    return replay
+
+
+# SPDX-License-Identifier: GPL-3.0-only
+def checked_skin(blob,mid):
+    # SPDX-License-Identifier: GPL-3.0-only
+    """Local data-only WT resource importer. Never extracts source paths."""
+    import argparse
+    import hashlib
+    import io
+    import json
+    import os
+    from pathlib import Path
+    import re
+    import stat
+    import struct
+    import sys
+    import unicodedata
+    import zipfile
+    import zlib
+
+    MIB = 1 << 20
+    ROOTS = {"userskins": ("skin","skins","UserSkins"),
+             "usersights": ("sight","sights","UserSights"),
+             "usermissions": ("mission","userMissions","UserMissions"),
+             "sound": ("sound","sounds","sound")}
+    TEXTURES = {"dds","ddsx","tga","png","jpg","jpeg","avif"}
+    SPECIAL = {"mod.json","adapter.json","patch-manifest.json","catalog.json","catalog.json.sig",
+               "groundcrew-mods.json","groundcrew-mods-v2.json","fixes-catalog.json","fixes-catalog.json.sig",
+               "delta.json","artifacts.json","openwtlauncher.exe","wop.fc.zip","wop.fc.adapter.zip",
+               "openwtfixes.exe","groundcrew.fixes.v1_0_2.zip"}
+    DOC = re.compile(r"(?:read[ _-]?me|license|credits|changelog|说明|使用说明|安装说明|必读|请先阅读|自述|更新日志)(?:[ _-](?:cn|zh|en|中文|english))?(?:\.txt|\.md)?",re.I)
+    RESERVED = re.compile(r"(?:con|aux|prn|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])(?:\..*)?",re.I)
+
+    class Reject(Exception): pass
+    class Route(Reject): pass
+
+    def need(ok,msg):
+        if not ok:
+            raise Reject(msg)
+
+    def digest(b):
+        return hashlib.sha256(b).hexdigest()
+
+    def safe(path):
+        parts=path.split("/")
+        need(len(path.encode())<=220 and len(parts)<=12,"路径过长或层级过深")
+        for p in parts:
+            need(p and p==p.strip() and not p.endswith(".") and p.isprintable()
+                 and not any(c in p for c in '\\:*?"<>|~') and not RESERVED.fullmatch(p)
+                 and unicodedata.normalize("NFC",p)==p,"不安全的相对路径")
+        return parts
+
+    def text(raw):
+        need(b"\x00" not in raw,"需要文本文件")
+        try:
+            return raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            return raw.decode("gbk")
+
+    def blk(raw):
+        need(len(raw)<=4*MIB,"BLK 过大")
+        s=text(raw)
+        need(not re.search(r'(?i)\b(?:dofile|loadfile|scripting|scripts|scriptPath|import|require|dependencies|external|extends|include_once)\b|[a-z]:[/\\]|\.(?:lua|xml|json|csv|vromfs|dxp|fsb|webp|mp3|ogg|wav)\b',s),"存在未核实的外部依赖")
+        need(not re.search(r'(?i)(?:\binclude\b|#include|import\s+|require\s*\(|\b(?:script|scriptfile|dependency|dependencies|preset|texturefile)\b|https?://|\.\.[/\\]|\.(?:nut|das|py|js|dll|exe|blk|bank|vromfs|grp|bin)\b)',s),
+             "BLK 含外部引用、预设或脚本，需人工核对")
+        return s
+
+    def classify(files,z):
+        ignored=[]
+        items=[]
+        for path,i in files.items():
+            parts=path.split("/")
+            if DOC.fullmatch(parts[-1]):
+                need(i.file_size<=256*1024,"说明文件过大")
+                text(z.read(i))
+                ignored.append(path)
+            else:
+                items.append((parts,i))
+        need(items,"没有可转换资源")
+        # Only remove common packaging, never a resource directory or a sibling payload.
+        for _ in range(8):
+            if any(len(p)<2 or p[0].casefold() in ROOTS for p,_ in items) or len({p[0] for p,_ in items})!=1:
+                break
+            need(items[0][0][0].casefold() not in SPECIAL,"外包装含特殊清单名")
+            items=[(p[1:],i) for p,i in items]
+        need(all(len(p)>=2 and p[0].lower() in ROOTS for p,_ in items),"未知目录、代码、裸文件或额外依赖")
+        need(len({p[0].lower() for p,_ in items})==1,"请分开导入不同类型的资源")
+        kind,asset,root=ROOTS[items[0][0][0].lower()]
+        data={}
+        for parts,i in items:
+            path="/".join([root,*parts[1:]])
+            suffix=path.rsplit(".",1)[-1].lower()
+            if kind=="skin":
+                need(len(parts)>=3 and suffix in TEXTURES|{"blk"},"涂装必须位于 UserSkins 子目录内，且仅含 BLK 和材质")
+            elif kind=="sound":
+                need(len(parts)==3 and parts[1].lower()=="mod" and suffix=="bank","仅支持 sound/mod/*.bank")
+                path="sound/mod/"+parts[-1]
+            elif kind=="sight":
+                raise Reject("请使用瞄具专用识别")
+            else:
+                need(len(items)==1 and len(parts)==2 and suffix=="blk","只支持单个自包含 UserMissions/*.blk")
+            need(suffix!="blk" or i.file_size<=4*MIB,"BLK 过大")
+            raw=z.read(i)
+            need(len(raw)==i.file_size and not raw.startswith((b"MZ",b"PK\x03\x04",b"\x7fELF",b"#!")),"内容异常或嵌套程序")
+            data[path]=raw
+        if kind=="skin":
+            descriptors=[p for p in data if p.lower().endswith(".blk")]
+            need(len(descriptors)==1 and len(descriptors[0].split("/"))==3,"只支持单套涂装及一个顶层 BLK")
+            main=descriptors[0]
+            s=blk(data[main])
+            refs=re.findall(r'(?i)\bto\s*:\s*t\s*=\s*"([^"]+)"',s)
+            need(refs and len(refs)==len(re.findall(r'(?i)\bto\s*:',s)) and re.search(r'(?i)\breplace_tex\s*\{',s),"无法确认涂装材质声明")
+            wanted={main}
+            for ref in refs:
+                safe(ref)
+                wanted.add(main.rsplit("/",1)[0]+"/"+ref)
+            need(wanted==set(data),"材质缺失、路径不一致或存在未引用的文件")
+        if kind=="mission":
+            s=blk(next(iter(data.values())))
+            need(not re.search(r'(?i)\.(?:dds[x]?|png|jpe?g|avif|tga)\b|tank_?sight_?presets?|customSight|sightPreset',s),"不支持预设或附属图")
+            need(re.search(r'\bmission_settings\s*\{',s),"没有任务声明")
+        return kind,asset,dict(sorted(data.items())),sorted(ignored)
+
+
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        rows=z.infolist()
+        need(3<=len(rows)<=65 and rows[0].filename=='mod.json','涂装条目数异常')
+        imgs={}
+        for row in rows[1:]:
+            path=safe(row.filename)
+            need(len(path)>=3 and path[0]=='UserSkins' and row.compress_type==0 and
+                 0<row.file_size==row.compress_size and row.file_size<=32*(1<<20),'涂装路径异常')
+            imgs[row.filename]=row
+        kind,_,data,ignored=classify(imgs,z)
+        need(kind=='skin' and not ignored and len(rows)==len(data)+1,'涂装含额外文件')
+    h=hashlib.sha256()
+    for name,b in data.items():
+        leaf=name.lower()
+        if leaf.endswith('.dds'):need(len(b)>=128 and b[:8]==b'DDS |\0\0\0','DDS 文件头异常')
+        elif leaf.endswith('.tga'):need(len(b)>=18 and b[2] in (1,2,3,9,10,11) and b[16] in (8,15,16,24,32),'TGA 文件头异常')
+        elif leaf.endswith(('.jpg','.jpeg')):need(b.startswith(b'\xff\xd8\xff'),'JPG 文件头异常')
+        elif leaf.endswith('.png'):need(b.startswith(b'\x89PNG\r\n\x1a\n'),'PNG 文件头异常')
+        else:need(leaf.endswith('.blk'),'未核实的涂装材质')
+        h.update(name.encode()+b'\0'+hashlib.sha256(b).digest())
+    need(mid=='live_skin_'+h.hexdigest()[:20],'涂装标识异常')
+    manifest=dict(apiVersion=2,id=mid,name=('涂装 · '+next(iter(data)).split('/')[1])[:96],
+                  version='1.0.0',defaultEnabled=False,dependencies=[],assets={'skins':list(data)})
+    canonical=io.BytesIO()
+    with zipfile.ZipFile(canonical,'w') as z:
+        for name,raw in [('mod.json',json.dumps(manifest,ensure_ascii=False,indent=2).encode()),*data.items()]:
+            z.writestr(zipfile.ZipInfo(name),raw)
+    need(canonical.getvalue()==blob,'仅支持原样转换的纯涂装包')
+    return data
+
+def launch_origin(root,raw,mgr,saved,installed,doc):
+    # Only called by preview-launch/confirm-launch. Never used to authorize writes.
+    cfg=mgr.loader.config(root)
+    prior=strict_object(saved[CONFIG]) if saved[CONFIG] else {'apiVersion':1,'enabled':{}}
+    flags=prior.get('enabled')
+    need(type(flags)==dict and set(flags)<={OWNER,NOTICE} and all(type(v)==bool for v in flags.values())
+         and flags.get(OWNER,True) is True and same_json(prior,{'apiVersion':1,'enabled':flags}),'原配置含未核实的选择')
+    original={'apiVersion':1,'enabled':{**flags,OWNER:True}}
+    need(sha(encoded(original))==installed[CONFIG] and cfg['enabled'].get(OWNER) is True
+         and encoded(cfg)==raw[CONFIG] and same_json({**cfg,'enabled':flags},prior),'安装配置不匹配')
+    # Before this install, only a clean state or the verified immediate upgrade chain is eligible.
+    if flags or saved[RECEIPT]:
+        kind=classify(hashes(saved))
+        need(kind=='clean' or PAIRED.get(kind) in ('2.1.2','2.1.3') and saved[RECEIPT],'原配套状态不匹配')
+        olddoc=strict_object(saved[REG])
+        need(set(olddoc['loaded'])=={n for n,v in flags.items() if v}
+             and not olddoc['conflicts'] and all(r['id'] in flags and not r.get('error') for r in olddoc['report']),
+             '原登记含其他模组或错误')
+    sources=mgr.sources_for(root)
+    base={MOD:sources[MOD]}
+    extra={}
+    active={OWNER}
+    if NOTICE in flags or NOTICE in cfg['enabled'] or NOTICE_ZIP in sources:
+        state=cfg['enabled'].get(NOTICE)
+        need(type(state)==bool and sources.get(NOTICE_ZIP)==root/NOTICE_PATH
+             and (NOTICE in doc['loaded'])==state,'低清提示登记不一致')
+        assert_file(root/NOTICE_PATH)
+        value=notice_hash(root)
+        need(value in NOTICE_PINS,'低清提示包未获核验')
+        if NOTICE not in flags:proof(root,raw[RECEIPT],value)
+        else:base[NOTICE_ZIP]=sources[NOTICE_ZIP]
+        extra[NOTICE]=value
+        if state:active.add(NOTICE)
+    return original,base,extra,active
+
+def launch_view(root,mgr,original,base,extra,installed):
+    def cold(src,cfg):
+        d,r,_=mgr.preview(root,sources=src,settings=cfg,isolated=True)
+        verify_preview(mgr,d,r)
+        need(not d['conflicts'],'存在原生冲突')
+        return d
+    old=cold(base,original)
+    if not extra:return old
+    need(sha(encoded(old))==installed[REG],'无法复核含低清提示的原始登记')
+    selected={**original,'enabled':{**original['enabled'],NOTICE:mgr.loader.config(root)['enabled'][NOTICE]}}
+    view=cold({**base,NOTICE_ZIP:root/NOTICE_PATH},selected)
+    need(set(view['loaded'])=={n for n,on in selected['enabled'].items() if on},'低清提示冷预演不符')
+    return view
+
+def projection_selection(root,raw,mgr,doc,rows):
+    need(protected(root)[0]==16 and strict_object(read(root/(FIXSTORE+'installed.json')))['version']=='0.1.8','仅支持正式 018')
+    version,saved,installed=install_history(root,raw)
+    need(version==VERSION and all(digest(raw[n])==installed[n] for n in PATHS if n not in (REG,CONFIG)),'配套变化')
+    need(not doc['conflicts'] and (encoded(doc)==raw[REG] or inert_report(root,raw,doc,mgr)) and active(doc),'登记不符')
+    original,base_src,extra_digest,base_active=launch_origin(root,raw,mgr,saved,installed,doc)
+    ids=sorted(r['id'] for r in rows if r['id'] not in (OWNER,NOTICE))
+    visuals=[x for x in ids if re.fullmatch('live_(sight|skin)_[a-f0-9]{20}',x)]
+    vehicles=sorted(set(ids)-set(visuals))
+    need(visuals and 1<=len(ids)<=48 and len(rows)==len(set(ids))+1+len(extra_digest) and len(ids)==len(set(ids))
+         and len(vehicles)<=16 and all(x not in (OWNER,NOTICE,'core') and not x.startswith('live_')
+             and re.fullmatch('[a-z0-9][a-z0-9_.-]{0,63}',x) for x in vehicles),'需要独立瞄具、涂装或原生载具')
+    src=mgr.sources_for(root)
+    keys={x+'.zip' for x in ids}
+    need(set(src)-{'settings'}=={MOD}|keys|{n+'.zip' for n in extra_digest},'存在额外来源')
+    cfg=mgr.loader.config(root)
+    switches=cfg['enabled']
+    need(set(switches)==set(ids)|{OWNER}|set(extra_digest),'配置不匹配')
+    need(all(not r.get('error') and not r.get('missing') and r['enabled'] is switches[r['id']]
+             and type(r['enabled'])==bool and r['source']==r['id']+'.zip' for r in rows),'来源或开关不符')
+    enabled=[x for x in ids if switches[x]]
+    need(enabled and set(doc['loaded'])==set(enabled)|base_active and len(doc['loaded'])==len(enabled)+len(base_active),'加载集合异常')
+    def cold(s,c):
+        d,r,_=mgr.preview(root,sources=s,settings=c,isolated=True)
+        verify_preview(mgr,d,r)
+        return d
+    old=launch_view(root,mgr,original,base_src,extra_digest,installed)
+    current=cold(src,cfg)
+    # The SDK remembers unmounted vehicles. Only exact inert rows may be
+    # removed in the comparison copy; they remain bound in the raw digest.
+    live=doc['missingResources']
+    absent=live.keys()-current['missingResources'].keys()
+    prior_missing=strict_object(saved[REG])['missingResources'] if saved[REG] else {}
+    extra=absent-prior_missing.keys()
+    need(len(extra)<=128,'卸载记录过多')
+    for rid in extra:
+        item=live[rid]
+        owner=item['owner']
+        need(mgr.loader.mod_graph.valid(owner) and (owner not in switches or (owner in vehicles and not switches[owner])) and owner not in ('core',NOTICE)
+             and item['type']=='vehicle' and independent_resource(mgr,owner,rid,item)
+             and rid not in doc['resources'] and not doc['reverse'].get(rid) and not doc.get('missingOptional',{}).get(rid)
+             and item['nativeId'] not in doc['units'] and not any(x.get('owner')==owner or rid in x.get('required',[])
+                 or rid in x.get('optional',[]) for x in doc['resources'].values()),'卸载历史仍有引用或来源异常')
+    compared={**doc,'missingResources':{k:v for k,v in live.items() if k not in extra}}
+    if extra_digest:need(same_json(current,compared),'含低清提示的当前冷预演不符')
+    else:old=sight_history(mgr,saved,installed,old,current,compared,ids)
+    if vehicles or extra or encoded(doc)!=raw[REG]:
+        need(independent_launch(root,raw,mgr,doc,rows,visuals=visuals),'不能核实载具或卸载历史的独立性')
+    doc=compared
+    if vehicles:
+        old=cold({k:v for k,v in src.items() if k not in {x+'.zip' for x in visuals}},
+                 {**cfg,'enabled':{k:v for k,v in switches.items() if k not in visuals}})
+        doc=current
+    picks=[x for x in enabled if x in visuals]
+    tanks=[x for x in enabled if x in vehicles]
+    delta={k for k in set(doc)|set(old) if not same_json(doc.get(k),old.get(k))}
+    need(delta<={'loaded','assets','fingerprint','report'} and
+         set(doc.get('assets',{}))==set(old.get('assets',{}))|set(picks) and
+         all(doc['assets'][k]==v for k,v in old.get('assets',{}).items()) and
+         [x for x in doc['loaded'] if x not in visuals]==old['loaded'] and
+         [r for r in doc['report'] if r['id'] not in visuals]==old['report'],'存在资源以外的变化')
+    from core import asset_projector
+    full=asset_projector.inputs(root,doc,[])
+    base=asset_projector.inputs(root,old,[])
+    projected=[a for a in full['assets'] if a['owner'] in visuals]
+    native=[a for a in full['assets'] if a['owner'] not in visuals]
+    need(same_json({**full,'assets':native},base) and all(a['owner'] in tanks and
+         a['kind'] in ('models','textures','dynModelDesc') and not a['native']
+         for a in native+full['fragments']),'载具资源投影不独立')
+    expected={}
+    digests={}
+    size=0
+    for mid in ids:
+        key=mid+'.zip'
+        need(src[key]==root/'Mod'/key,'非标准路径')
+        if mid in vehicles:
+            assert_file(src[key])
+            with src[key].open('rb') as f:digests[mid]=hashlib.file_digest(f,'sha256').hexdigest()
+            continue
+        skin=mid.startswith('live_skin_')
+        limit=(64 if skin else 16)*(1<<20)
+        blob=guarded_bytes(src[key],limit)
+        size+=len(blob)
+        need(size<=256*(1<<20),'单次资源复核超过 256 MiB')
+        digests[mid]=sha(blob)
+        data=checked_skin(blob,mid) if skin else checked_sights(root,blob,mid)
+        if switches[mid]:
+            for name,b in data.items():
+                _,scope,leaf=name.split('/',2)
+                target=('UserSkins/mod_'+mid+'_'+scope+'/'+leaf if skin else 'UserSights/'+scope+'/mod_'+mid+'_'+leaf)
+                need(target.casefold() not in expected and not os.path.lexists(check_path(root/'client'/target)),'投影冲突')
+                expected[target.casefold()]=(mid,key,'skins' if skin else 'sights',name,target,sha(b),digests[mid])
+        del data,blob
+    for a in projected:
+        need(not a['native'] and a['owners']==[a['owner']] and
+             expected.pop(a['target'].casefold(),None)==tuple(a[k] for k in ('owner','package','kind','source','target','sha256','archive')),'投影不符')
+    need(not expected,'缺少投影')
+    return picks,tanks,{**digests,**extra_digest}
+
+def sight_gate(root,raw,mgr,doc,rows,status,out,request):
+    import time
+    op,token=request
+    ids=[];tanks=[];native=[];waiting=[]
+    if any(row['id'].startswith('live_') for row in rows):
+        ids,tanks,digests=projection_selection(root,raw,mgr,doc,rows)
+    else:
+        native,waiting,digests=native_data_selection(root,raw,mgr,doc,rows)
+    idle(root)
+    inventory=mgr.sources_for(root)
+    need(local_files(root)==raw and not os.path.lexists(root/LOCK) and same_json(mgr.preview(root)[0],doc)
+         and {k:v for k,v in inventory.items() if k!='settings'}=={**{mid+'.zip':root/'Mod'/(mid+'.zip') for mid in digests},MOD:root/'Mod'/MOD},'选择变化')
+    for mid,val in digests.items():fixed(root,'Mod/'+mid+'.zip',val)
+    tick=int(time.monotonic())
+    preview=op=='preview-launch'
+    if not preview:need(re.fullmatch('[a-f0-9]{64}',token or ''),'确认无效')
+    stamp=f'{tick:016x}' if preview else token[:16]
+    proof=stamp+sha(encoded(['084r4',native,waiting,tanks,stamp,os.getppid(),str(root),protected(root),mode_proof(),hashes(raw),ids,digests,
+                             status['combo_sha256'],status['state'],validate_options(root)]))[:48]
+    out.update(nativeIds=native,waitingIds=waiting,resourceIds=ids,vehicleIds=tanks,reasonCode='independent_visuals',launchProof='independent_visuals')
+    if NOTICE in digests:
+        need(digests[NOTICE] in NOTICE_PINS,'低清提示未核实')
+        out.update(noticeVerified=True,noticeEnabled=NOTICE in doc['loaded'])
+    if preview:
+        need(token is None,'预览参数无效')
+        return finish(out,op,'仅本次继续启动？',token=proof,selectionVerified=False)
+    need(op=='confirm-launch' and token==proof and 0<=tick-int(stamp,16)<=180,'选择已变化或预览过期')
+    return finish(out,status['state'],'已复核本次独立资源。',selectionVerified=True)
+
+
+# SPDX-License-Identifier: GPL-3.0-only
+# Exact native inactive rows from the independent vehicle fixtures. No package
+# execution, no owner-only allowance and no changes to the persisted registry.
+INERT_PINS={
+    'b9e4e3f0c423fa0f20869210be6cc17fb76eb0392a28704d764782706b9487df',
+    '461d5cbac6383fd1e0705d2be7bda2608aafb997623adff38a8b616096c0ff26'
+}
+
+# SPDX-License-Identifier: GPL-3.0-only
+# Digests only authorize comparison of complete inactive SDK history groups,
+# never activation of an archive. The active selection uses protocol checks.
+INERT_GROUPS={
+    '99d3bea64f98e8b8da92cbf368fd64c158ffa28792df04aaa6bc9670332826db',
+    '97cc79537eddbd10a44d93bfc978cda0ef7539b8e2e636fd6032fab432b26fe2',
+    'c1380c7fb5d6459c95bd12b173b3047d1de2609c87fc340e253934c9690edd62',
+    '1b9c241605ba382efa3558a4c1809e1b6a695373d7f2d307badcf96e0d14ece6',
+    '460915fe1a8672145797eb652875153ed72d9c9b7f96e1347a89917ac39134a1'
+}
+def inert_groups(doc,cold):
+    missing=doc['missingResources']
+    extra=missing.keys()-cold['missingResources'].keys()
+    need(len(extra)<=128,'卸载历史过多')
+    groups={}
+    for k in extra:
+        r=missing[k]
+        need(r['owner'] not in doc['loaded'] and k not in doc['resources'] and not doc.get('reverse',{}).get(k)
+             and not doc.get('missingOptional',{}).get(k) and r.get('nativeId') not in doc['units']
+             and not any(k in a.get('required',[]) or k in a.get('optional',[]) for a in doc['resources'].values()),
+             '卸载记录仍有活动引用')
+        groups.setdefault(r['owner'],{})[k]=r
+    for group in groups.values():
+        need(sha(json.dumps(group,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()) in INERT_GROUPS,
+             '卸载历史未核实，请先检查模组')
+    normalized={**doc,'missingResources':{k:r for k,r in missing.items() if k not in extra}}
+    if encoded(normalized)!=encoded(cold):
+        # SDK reintroduces a reviewed stock vehicle at the tail after unmount.
+        # Compare exactly one such move. No edits to the live document.
+        original=cold['missingResources']
+        rid=next(reversed(normalized['missingResources']))
+        item=original.get(rid,{})
+        need(item.get('type')=='vehicle' and item.get('reviewed') is True and
+             item['owner'] not in doc['loaded'] and item['nativeId'] not in doc['units']
+             and not doc.get('reverse',{}).get(rid) and not doc.get('missingOptional',{}).get(rid),
+             '原生历史顺序异常')
+        replay=dict(original)
+        replay[rid]=replay.pop(rid)
+        need(encoded(normalized)==encoded({**cold,'missingResources':replay}),'登记与独立原生预演不符')
+    return groups
+
+def inert_native_tail(root,raw,doc):
+    disk=strict_object(raw[REG])
+    if encoded(disk)!=raw[REG] or not disk['report']:return False
+    mid=disk['report'][-1]['id']
+    if mid in doc['loaded'] or not any(r['owner']==mid for r in doc['missingResources'].values()):return False
+    group={k:v for k,v in doc['missingResources'].items() if v['owner']==mid}
+    need(sha(json.dumps(group,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()) in INERT_GROUPS,'未知卸载来源')
+    version=json.loads(read(root/'manifests/2.63/vehicles.json'))['packages'].get(mid,{}).get('version','')
+    ghost=dict(id=mid,source=mid,enabled=False,missing=True,name=mid,version=version,error='模组文件缺失',dependencies=[])
+    return encoded({**doc,'report':[*doc['report'],ghost]})==raw[REG]
+
+def native_data_selection(root,raw,mgr,doc,rows):
+    need(protected(root)[0]==16 and strict_object(read(root/(FIXSTORE+'installed.json')))['version']=='0.1.8','需要综合补丁 0.1.8')
+    version,saved,installed=install_history(root,raw)
+    need(version==VERSION and all(digest(raw[k])==installed[k] for k in PATHS if k not in (REG,CONFIG)),'配套文件变化')
+    cfg=mgr.loader.config(root)
+    switches=cfg['enabled']
+    original,base_src,extra_digest,base_active=launch_origin(root,raw,mgr,saved,installed,doc)
+    ids=set(switches)-{OWNER,NOTICE}
+    sources=mgr.sources_for(root)
+    need(0<len(ids)<=32 and len(rows)==len(ids)+1+len(extra_digest) and {r['id'] for r in rows}==set(switches)
+         and set(sources)=={n+'.zip' for n in switches} and all(sources[n+'.zip']==root/'Mod'/(n+'.zip') for n in switches)
+         and all(re.fullmatch('[a-z0-9][a-z0-9_.-]{0,63}',n) and n not in ('core',NOTICE)
+                 and not n.startswith(('live_','wop.fc.')) for n in ids),'无法核实模组来源或组合')
+    def cold(s,c):
+        d,r,_=mgr.preview(root,sources=s,settings=c,isolated=True)
+        verify_preview(mgr,d,r)
+        return d
+    old=launch_view(root,mgr,original,base_src,extra_digest,installed)
+    need(bool(extra_digest) or sha(encoded(old))==installed[REG],'无法复核原始安装状态')
+    fresh=cold(sources,cfg)
+    inert_groups(doc,fresh)
+    need(raw[REG]==encoded(doc) or inert_native_tail(root,raw,doc),'登记变动无法确认')
+    for k in ('apiVersion','mechanics','aiDoctrine','patches','loadOrder','conflictResolutions','conflicts','compatMode','modSettings'):
+        need(same_json(old.get(k),doc.get(k)),'发现脚本、设置或冲突变化')
+    need(not doc['conflicts'] and [r for r in doc['report'] if r['id'] in (OWNER,NOTICE)]==old['report'] and
+         all(doc['resources'].get(k)==v for k,v in old['resources'].items()),'原 AI 声明变化')
+    for rid,item in doc['resources'].items():
+        name=item['owner']
+        if name in (OWNER,NOTICE,'core'):
+            need(name=='core' or old['resources'].get(rid)==item,'额外 AI 声明')
+            continue
+        need(name in ids and name in doc['loaded'] and rid.startswith(name+'.') and rid==item['id']
+             and item['type'] in ('vehicle','weapon.aam','weapon.agm','mount.variant') and not item.get('optional')
+             and all(x.startswith(('core.',name+'.')) and x in doc['resources'] for x in item['required']),
+             '存在未核实的资源依赖或覆盖')
+        if item['type']=='vehicle':
+            n=item['nativeId']
+            need(mgr.loader.owns_vehicle(name,n) and doc['units'][n]['modId']==name,'载具归属不符')
+    digests={}
+    live=[];pending=[];targets=set()
+    for r in rows:
+        n=r['id']
+        if n in (OWNER,NOTICE):continue
+        m=r['manifest']
+        key=n+'.zip'
+        need(r['source']==key and r['enabled'] is switches[n] and type(switches[n])==bool and
+             not r.get('error') and not r.get('missing') and not r.get('_backendScripts')
+             and not m.get('dependencies') and m.get('apiVersion') in (1,2)
+             and set(m)<=set('apiVersion id name version description defaultEnabled vehicles nativeFiles assets localization compatibility dependencies provides'.split())
+             and set(m.get('assets',{}))<={'models','textures','dynModelDesc'}
+             and (m.get('vehicles')=='vehicles.json' or m.get('provides')),'只支持独立载具及声明式挂载包')
+        for decl in m.get('provides',[]):
+            need(decl['type'] in ('vehicle','weapon.aam','weapon.agm','mount.variant') and decl['id'].startswith(n+'.')
+                 and set(decl)<={'id','type','source','required','nativeId','data'},'模组声明不受支持')
+        for f in m.get('nativeFiles',[]):
+            target=f['target']
+            prefix='mod_'+n.replace('.','_')
+            need(target not in targets and (target.startswith('gamedata/weapons/'+prefix+'/')
+                 or target.startswith('gamedata/flightmodels/'+prefix+'_')),'原生文件目标与包不匹配或重复')
+            targets.add(target)
+            need(m.get('vehicles') and set(f)=={'source','target'} and '..' not in f['target']
+                 and re.fullmatch('gamedata/(weapons/mod_[a-z0-9_]+/[a-zA-Z0-9_.-]+|flightmodels/mod_[a-z0-9_]+)\\.blk',f['target']),
+                 '不支持的原生文件目标')
+        p=sources[key]
+        assert_file(p)
+        with p.open('rb') as handle:
+            h=hashlib.file_digest(handle,'sha256').hexdigest()
+            handle.seek(0)
+            with zipfile.ZipFile(handle) as z:
+                need(all(re.fullmatch(r'[^\\:]+\.(?:json|blk|csv|grp|bin|avif|md|txt)',f.filename,re.I)
+                         and not f.filename.startswith('/') and '..' not in f.filename.split('/')
+                         for f in z.infolist()),'包中含未核实的文件')
+        digests[n]=h
+        if not switches[n]:
+            need(n not in doc['loaded'],'停用包仍在加载')
+        elif r.get('waitingFor'):
+            held=doc['activation'][n]['suspended']
+            need(n not in doc['loaded'] and n not in doc.get('assets',{}) and m.get('vehicles') and held
+                 and all(x['code']=='shared_asset_unavailable' and x['modId']==n for x in held.values())
+                 and set(r['waitingFor'])=={x['missingRef'] for x in held.values()},'等待资源状态不符')
+            pending.append(n)
+        else:
+            need(n in doc['loaded'] and n not in doc.get('activation',{}) and r.get('_resources'),'部分资源未正常加载')
+            live.append(n)
+    need((live or pending) and set(doc['loaded'])==base_active|set(live) and set(doc.get('activation',{}))==set(pending)
+         and all(u['modId'] in live for u in doc['units'].values()),'原生选择变化')
+    from core import asset_projector
+    proj=asset_projector.inputs(root,doc,[])
+    for x in proj['assets']+proj['fragments']:
+        need(x['owner'] in live and x['package']==x['owner']+'.zip' and not x['native']
+             and x['kind'] in ('models','textures','dynModelDesc') and x['archive']==digests[x['owner']],
+             '载具投影目标或摘要不符')
+    return sorted(live),sorted(pending),{**digests,**extra_digest}
+
+
+def empty_return(root,raw,mgr):
+    # Explicit rollback only, never used to authorize toggles/updates.
+    version,saved,installed=install_history(root,raw)
+    need(version==VERSION and classify(hashes(saved))=='clean' and saved[RECEIPT] is None
+         and strict_object(read(root/(FIXSTORE+'installed.json')))['version']=='0.1.8'
+         and protected(root)[0]==16,'不符合空库回退条件')
+    need(all(digest(raw[n])==installed[n] for n in PATHS if n!=REG),'安装后文件已变化')
+    cfg=mgr.loader.config(root)
+    need(encoded(cfg)==raw[CONFIG] and same_json(cfg,{'apiVersion':1,'enabled':{OWNER:True}}),'模组配置不符')
+    if saved[CONFIG]:need(same_json(strict_object(saved[CONFIG]),{'apiVersion':1,'enabled':{}}),'原选择非空')
+    src=mgr.sources_for(root)
+    need({k:v for k,v in src.items() if k!='settings'}=={MOD:root/PKG},'还有其他模组')
+    live,rows,_=mgr.preview(root)
+    verify_preview(mgr,live,rows)
+    cold,checks,_=mgr.preview(root,sources=src,settings=cfg,isolated=True)
+    verify_preview(mgr,cold,checks)
+    need(len(rows)==len(checks)==1 and rows[0]['id']==OWNER and rows[0]['source']==MOD
+         and not live['conflicts'] and live['loaded']==[OWNER] and not rows[0].get('error')
+         and rows[0].get('enabled') is True,'原生加载集合异常')
+    prior=strict_object(saved[REG]) if saved[REG] else {}
+    need(not any(prior.get(k) for k in ('loaded','resources','conflicts','report','reverse','units')),'原登记非空')
+    history=prior.get('missingResources',{})
+    base=cold['missingResources']
+    if sha(encoded(cold))!=installed[REG]:
+        need(history and all(same_json(history.get(k),v) for k,v in base.items()),'基础资源不符')
+        cold={**cold,'missingResources':history|base}
+    need(sha(encoded(cold))==installed[REG],'无法重演配套安装登记')
+    base=cold['missingResources']
+    missing=live['missingResources']
+    additions=missing.keys()-base.keys()
+    inert_groups(live,cold)
+    disk=strict_object(raw[REG])
+    need(encoded(disk)==raw[REG],'登记格式不符')
+    if raw[REG]!=encoded(live):
+        name=disk['report'][-1]['id']
+        need(re.fullmatch('live_(skin|sight)_[a-f0-9]{20}',name) or inert_native_tail(root,raw,live),'未知的卸载来源')
+        ghost=dict(id=name,source=name,enabled=False,missing=True,name=name,version='',error='模组文件缺失',dependencies=[])
+        need(inert_native_tail(root,raw,live) or encoded({**live,'report':[*live['report'],ghost]})==raw[REG],'卸载记录异常')
+    else:need(additions,'没有可核实的卸载差异')
+    need(local_files(root)==raw and src==mgr.sources_for(root) and encoded(native_view(mgr,root,src,cfg))==encoded(live),
+         '复核期间选择变化')
+    return saved
+
+
+def inspect_status(root,request=None):
     out=fields()
     try:
         root=check_path(Path(root).absolute())
@@ -1666,17 +2756,23 @@ def inspect_status(root):
                 reason=independent_launch(root,raw,mgr,doc,rows) or current_only(root,raw,mgr,doc,rows)
                 if reason:
                     out.update(launchProof=reason,selectionVerified=True,rollbackReason='其他模组或设置已变化，已保留现状')
+            changed_selection=False
             if kind in PAIRED and synced:
                 try:
                     load_install(root,raw)
                     out['canRollback']=True
                 except (OtherSelection,ConfigForm) as e:
+                    changed_selection=isinstance(e,OtherSelection)
                     out['rollbackReason']=str(e)
                     reason=independent_launch(root,raw,mgr,doc,rows) or current_only(root,raw,mgr,doc,rows)
                     if reason:
                         out['launchProof']=reason
                         out['selectionVerified']=True
                 except Exception as e:out['rollbackReason']=str(e)[:300]
+            if kind=='paired' and not out.get('canRollback') and raw[REG] and len(rows)==1 and active(doc):
+                try:empty_return(root,raw,mgr)
+                except (ValueError,KeyError,TypeError,IndexError):pass
+                else:out.update(historyRollback=True,selectionVerified=True,launchProof='emptyReplay',rollbackReason='')
             if kind=='clean':
                 if ours:return finish(out,'unsupported_install','检测到其他路径的同名模组。',error=True,installed=True)
                 return finish(out,'not_installed','未安装火控模组。',active=False)
@@ -1686,7 +2782,13 @@ def inspect_status(root):
                 return finish(out,'missing_adapter','普通包已安装，缺少匹配的核心适配器，完整火控未生效。',active=False)
             if kind in PAIRED and not raw[RECEIPT]:
                 return finish(out,'missing_receipt','配套文件完整但缺少安装回执，不能自动回退。')
-            if not synced and not out.get('selectionVerified'):
+            visual_ghost=bool(kind=='paired' and not synced and raw[REG] and
+                any(re.fullmatch('live_(sight|skin)_[a-f0-9]{20}',x) for x in doc['loaded'])
+                and not out.get('selectionVerified') and inert_report(root,raw,doc,mgr))
+            if kind=='paired' and not synced and raw[REG] and len(rows)>1 and not out.get('selectionVerified') and inert_native_tail(root,raw,doc):visual_ghost=True
+            if visual_ghost and not request:
+                return finish(out,'registry_pending','载具已移除，启动前需重新核实资源。',visualReview=True)
+            if not synced and not visual_ghost and not out.get('selectionVerified'):
                 return finish(out,'registry_pending','原生选择与注册表不一致，等待同步。')
             if not out['enabled'] and not out['nativeActive']:
                 return finish(out,'disabled','已安装，当前停用。',active=False)
@@ -1702,6 +2804,8 @@ def inspect_status(root):
                 return finish(out,'unknown','原生合成状态无法确认。')
             # Native loaded membership and cache readiness are independent. Never infer a live mount here.
             out['active']=True
+            if request and kind=='paired' and ((synced and changed_selection) or visual_ghost) and not out.get('selectionVerified') and not out['canRollback']:
+                return sight_gate(root,raw,mgr,doc,rows,status,out,request)
             if kind=='upgrade-1.3.0':
                 return finish(out,'legacy','旧版 1.3.0 已加载，可预检升级。')
             if state=='pending':
@@ -1717,13 +2821,17 @@ def main():
     import contextlib
     try:
         cli=Parser(allow_abbrev=False)
-        cli.add_argument('action',choices=['status','prelaunch','preflight','install','preview-rollback','rollback','recover','preview-cleanup','cleanup',*ENV_OPS])
+        cli.add_argument('action',choices=['status','prelaunch','preflight','install','preview-rollback','rollback','recover','preview-cleanup','cleanup','preview-launch','confirm-launch',*ENV_OPS])
         cli.add_argument('--root',type=Path,required=True)
         cli.add_argument('--packages',type=Path,default=HERE.parent/'delivery')
         cli.add_argument('--token')
         args=cli.parse_args()
         with contextlib.redirect_stdout(sys.stderr):
             if args.action in ENV_OPS:result=env_dispatch(args.root,args.action,args.token)
+            elif args.action in ('preview-launch','confirm-launch'):
+                result=inspect_status(args.root,(args.action,args.token))
+                need(result['ok'] and result.get('reasonCode')=='independent_visuals' and
+                     result['launchAllowed']==(args.action=='confirm-launch'),result.get('message','无法核验'))
             elif args.action in ('status','prelaunch'):
                 result=inspect_status(args.root)
                 result['reasonCode']=reason_for(result)

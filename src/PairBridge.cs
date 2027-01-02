@@ -24,19 +24,51 @@ static class PairBridge
         r.Flag("launchAllowed") && (r.Flag("canRollback") || r.Flag("selectionVerified")) &&
         r.Str("state") is "pending" or "ready" or "disabled";
 
-    public static async Task<JsonObject> Run(OpenWt ctx, string op, string? packages = null, string? token = null, Offer? trialOffer = null, LaunchDiagnostics? diagnostic = null)
+    internal static string[] VisualIds(JsonObject result)
+    {
+        string[] ReadIds(string key)=>result[key]!.AsArray().Select(n=>n?.GetValue<string>()??"").ToArray();
+        var ids=ReadIds("resourceIds");
+        var tanks=ReadIds("vehicleIds");
+        var native=ReadIds("nativeIds");
+        var waiting=ReadIds("waitingIds");
+        if(native.Length+waiting.Length>0){
+            var all=native.Concat(waiting).OrderBy(x=>x,StringComparer.Ordinal).ToArray();
+            Require(ids.Length+tanks.Length==0 && all.Length<=32 && all.Distinct().Count()==all.Length &&
+                all.All(id=>Regex.IsMatch(id,@"\A[a-z0-9][a-z0-9_.-]{0,63}\z") &&
+                    !id.StartsWith("live_",StringComparison.Ordinal) && !Protected(id) && id!=Station.NoticeId && id!="core") &&
+                native.SequenceEqual(native.OrderBy(x=>x,StringComparer.Ordinal)) && waiting.SequenceEqual(waiting.OrderBy(x=>x,StringComparer.Ordinal)),
+                "原生模组清单异常。");
+            return all;
+        }
+        Require(tanks.Length<=16 && tanks.All(id=>Regex.IsMatch(id,@"\A[a-z0-9][a-z0-9_.-]{0,63}\z") &&
+            !id.StartsWith("live_",StringComparison.Ordinal) && !Protected(id) && id!=Station.NoticeId && id!="core") &&
+            tanks.SequenceEqual(tanks.Distinct().OrderBy(x=>x,StringComparer.Ordinal)),"载具清单不符合预览要求。");
+        Require(ids.Length+tanks.Length is >0 and <=48 && ids.All(id=>Regex.IsMatch(id,@"\Alive_(sight|skin)_[0-9a-f]{20}\z")) &&
+            ids.SequenceEqual(ids.Distinct().OrderBy(x=>x,StringComparer.Ordinal)),"资源清单不符合预览要求。");
+        return ids.Concat(tanks).OrderBy(x=>x,StringComparer.Ordinal).ToArray();
+    }
+
+    public static async Task<JsonObject> Run(OpenWt ctx, string op, string? packages = null, string? token = null, Offer? trialOffer = null, LaunchDiagnostics? diagnostic = null, bool reviewSelection=false,LocalR5? local=null)
     {
         bool env=op is "diagnose" or "preview-repair" or "repair" or "preview-undo-repair" or "undo-repair";
         if(env)Require(packages==null && trialOffer==null && diagnostic==null &&
             (op is "repair" or "undo-repair" ? Sha(token) : token==null),"无效的环境修复请求。");
-        Require(env || op is "status" or "prelaunch" or "preflight" or "install" or "preview-rollback" or "rollback" or "recover" or "preview-cleanup" or "cleanup", "无效的配套操作");
+        bool sightGate=op is "preview-launch" or "confirm-launch";
+        Require(!reviewSelection||op=="prelaunch","无效的启动检查。");
+        Require(env || sightGate || op is "status" or "prelaunch" or "preflight" or "install" or "preview-rollback" or "rollback" or "recover" or "preview-cleanup" or "cleanup", "无效的配套操作");
         if (op == "recover") Require(Recovery(ctx), "未发现属于本程序的火控事务");
         ctx.Available(op == "recover");
         var installing = op is "preflight" or "install";
-        bool trial = env || (installing ? trialOffer != null : op=="recover"
+        Require(local==null||installing&&trialOffer==null&&packages!=null,"离线试装参数异常。");
+        bool r5=installing ? local!=null : op=="recover" ? Parse<JsonObject>(TextFile(ctx.At("work/release-263.lock"),8192)).Str("version")==LocalR5.Version : LocalR5.Current(ctx);
+        if(local!=null)trialOffer=local.Item;
+        var trialVersion=r5?LocalR5.Version:TrialAi.Version;
+        bool trial = r5 || env || (installing ? trialOffer != null : op=="recover"
             ? Parse<JsonObject>(TextFile(ctx.At("work/release-263.lock"),8192)).Str("version") is TrialAi.Version or "2.1.1" or "2.1.2"
             : TrialAi.Current(ctx));
-        Require(trialOffer==null || installing && TrialAi.Supports(trialOffer),"测试版安装参数无效。");
+        Require(trialOffer==null || installing && (local!=null||TrialAi.Supports(trialOffer)),"测试版安装参数无效。");
+        if(sightGate)Require(trial && packages==null && trialOffer==null &&
+            (op=="confirm-launch"?Sha(token):token==null),"无效的单次确认。");
         var cleanup=op is "preview-cleanup" or "cleanup";
         if(cleanup){
             Require(trial && packages==null && (op=="cleanup"?token!=null:token==null),"无效的配套清理请求。");
@@ -50,13 +82,14 @@ static class PairBridge
             {
                 Require(packages!=null && Directory.EnumerateFileSystemEntries(packages).Select(Path.GetFileName).ToHashSet().SetEquals(["wop.fc.zip","wop.fc.adapter.zip"]),"测试版安装文件不完整。");
                 foreach (var a in trialOffer!.Assets()) SignedIndex.VerifyFile(Inside(packages!,a.File),a);
-                if (ExistingPair.Present(ctx)) Require(TrialAi.Prior(ExistingPair.Validate(ctx).Str("version")),ExistingPair.Message);
+                if (ExistingPair.Present(ctx)) Require(r5 ? ExistingPair.Validate(ctx).Str("version")==TrialAi.Version : TrialAi.Prior(ExistingPair.Validate(ctx).Str("version")),ExistingPair.Message);
             }
             else if(cleanup) ExistingPair.RequireCleanupIdentity(ctx);
             else if (!env && op!="recover")
             {
                 if(diagnostic!=null) diagnostic.Part=LaunchDiagnostics.PairPart.Identity;
                 var checkedVersion=TrialAi.VerifyCurrent(ctx);
+                if(sightGate)Require(checkedVersion==trialVersion,"配套版本不匹配。");
                 diagnostic?.VerifiedAi(checkedVersion);
             }
         }
@@ -72,7 +105,7 @@ static class PairBridge
         var files = new List<FileStream>();
         try
         {
-            if (trial) TrialAi.Stage(temp,files);
+            if (trial) TrialAi.Stage(temp,files,r5);
             else foreach (var name in new[] { "pair.py", "layout.py", "bridge.py", "pins.json" })
             {
                 var dst = temp.PathFor(name);
@@ -108,12 +141,18 @@ static class PairBridge
             var result = Parse<JsonObject>(output);
             if(env){
                 if(process.ExitCode!=0 || !result.Flag("ok"))throw new EnvRefusal(result.Str("reasonCode"));
-                Require(result.Str("state")==op && result.Str("id")==SignedIndex.Fire && result.Str("version")==TrialAi.Version && result.Str("buildId")==Standalone.Target,"环境检查响应不匹配。");
+                Require(result.Str("state")==op && result.Str("id")==SignedIndex.Fire && result.Str("version")==trialVersion && result.Str("buildId")==Standalone.Target,"环境检查响应不匹配。");
                 if(op is "preview-repair" or "preview-undo-repair")
                     Require(Sha(result.Str("token")) && result["changed"] is JsonArray {Count:>0},"环境预览不完整。");
                 if(op is "repair" or "undo-repair")Require(result.Str("result")=="applied","修复结果未核实。");
                 return result;
             }
+            // A typed refusal only authorizes a new read-only proof request, never a launch.
+            if(reviewSelection && trial && process.ExitCode==1 && result["ok"]?.GetValue<bool>()==false &&
+                result.Str("id")==SignedIndex.Fire && result.Str("reasonCode")=="selection" &&
+                result["launchAllowed"]?.GetValue<bool>()==false && result.Str("state")=="invalid_data" && result.Str("code")=="invalid_data" &&
+                result.Str("errorCode")=="invalid_data" && TrialAi.VerifyCurrent(ctx)==trialVersion)
+                return await Run(ctx,"preview-launch",diagnostic:diagnostic);
             diagnostic?.ServiceResult(result);
             if (op != "status") Require(process.ExitCode == 0 && result.Flag("ok"), result.Str("error") + " " + result.Str("message"));
             if(cleanup){
@@ -123,10 +162,28 @@ static class PairBridge
             }
             if (trial && result.Flag("ok") && op!="recover")
             {
-                string expected = op is "status" or "prelaunch" ? ExistingPair.Validate(ctx).Str("version") : TrialAi.Version;
+                string expected = op is "status" or "prelaunch" ? ExistingPair.Validate(ctx).Str("version") : trialVersion;
                 Require(result.Str("version")==expected && result.Str("buildId")==Standalone.Target,"AI 服务版本不匹配。");
                 if(op is "status" or "prelaunch" or "install") TrialAi.VerifyCurrent(ctx);
-                if(op=="prelaunch") Require(AllowsLaunch(result),"陆战 AI 尚未就绪。");
+                if(op=="prelaunch")Require(AllowsLaunch(result),"陆战 AI 尚未就绪。");
+                if(result.Flag("historyRollback") && op is "preview-rollback" or "rollback")
+                    Require(result.Str("baseline")=="clean" && !result.Flag("installed") && !result.Flag("paired") &&
+                            result.Str("operation")=="rollback" && result["changed"] is JsonArray {Count:>0} &&
+                            (op=="preview-rollback"?Sha(result.Str("token")):result.Str("result")=="applied"),"未能确认空库回退结果。");
+                if(sightGate){
+                    _=VisualIds(result);
+                    Require(TrialAi.VerifyCurrent(ctx)==trialVersion && result.Str("id")==SignedIndex.Fire &&
+                        result.Flag("installed") && result.Flag("enabled") && result.Flag("paired") && result.Flag("active") &&
+                        result.Flag("nativeActive") && result.Str("launchProof")=="independent_visuals" &&
+                        result.Str("reasonCode")=="independent_visuals" && result["canRollback"]?.GetValue<bool>()==false,
+                        "未能确认自定义资源与陆战 AI 的组合。");
+                    if(op=="preview-launch")
+                        Require(result.Str("state")==op && result["selectionVerified"]?.GetValue<bool>()==false && result["launchAllowed"]?.GetValue<bool>()==false &&
+                            Sha(result.Str("token")),
+                            "资源启动预览未通过。");
+                    else Require(result.Str("launchProof")=="independent_visuals" && result.Flag("selectionVerified") &&
+                        AllowsLaunch(result),"当前组合未获本次启动许可。");
+                }
             }
             if(op is "install" or "rollback" or "recover" && Fixes.Supported(ctx))await ctx.Fixes.Refresh(ctx,true);
             return result;

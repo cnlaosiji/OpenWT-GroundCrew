@@ -9,14 +9,18 @@ if ((Get-ChildItem -LiteralPath $src -Recurse -Force -Attributes ReparsePoint)){
 function Assert-SourceHash([string]$Name,[string]$Expected){
  if ((Get-FileHash -LiteralPath (Join-Path $src $Name)).Hash -ne $Expected){throw "Unexpected input $Name"}
 }
-if ((Get-ChildItem "$src/scripts" -Directory -Filter 'ai*' | Where-Object Name -ne 'ai213') -or (Test-Path "$src/trust/versions.json") -or @(Get-ChildItem "$src" -Recurse -File -Filter 'wop.fc*.zip').Count -ne 2){throw 'Unexpected private files'}
+if ((Get-ChildItem "$src/scripts" -Directory -Filter 'ai*' | Where-Object { $_.Name -notin 'ai213','ai230' }) -or (Test-Path "$src/trust/versions.json") -or @(Get-ChildItem "$src" -Recurse -File -Filter 'wop.fc*.zip').Count -ne 2){throw 'Unexpected private files'}
 Assert-SourceHash 'scripts/vehicle_compat.py' 'ea2eaa0dcd067a492c0053b9a881ff5bbbb1790b51b4e96c25673aeb5c6dcd99'
-Assert-SourceHash 'scripts/convert.py' '147748ac7be518dd480d22fb4e8c3b1c85c2db8b56f8dd6013c87324dc4d69a2'
+Assert-SourceHash 'scripts/convert.py' 'aeacc3842f184dc4b762ae7edaaa07f031319b8d7d42410b539e778d4a90b0e1'
 Assert-SourceHash 'trust/trial.json' 'cf92f0f3416a83ef254303124a4317973818161c909b167430b38c66736bf6e8'
 Assert-SourceHash 'trust/trial.json.sig' '1d5ae84db328a1cd78deeeca0aa12300c2f689860ff3f18d611ec5029dc97e14'
 Assert-SourceHash 'trusted-fire/wop.fc.zip' '74cf5b388e58a5cde1ec262d556e5e01f45dff297f88e0b02d9a9759eecf62fb'
 Assert-SourceHash 'trusted-fire/wop.fc.adapter.zip' '51bd84b43a98e2586d7ddd74725c3212ab8eac361f2e8c523f427ed4c4c8b215'
-Assert-SourceHash 'scripts/ai213/trust.json' '4512e350e1d1a2ef50c2940f4c7af7264606f2290e65ad3570641415a62d67dd'
+Assert-SourceHash 'scripts/ai213/trust.json' '5f467f1b481f63bb0ea12db35d2c3b906130e13bb3258d1f340b80bfe696afe1'
+Assert-SourceHash 'trust/r5.pem' '45559d0b5174a53099b388bea947b08901b2539b1f689c5390e34ff3857e3113'
+Assert-SourceHash 'scripts/ai230/trust.json' '1c6107bfeadbce9ce8f098fbe47190ff088e399780bd95cc2fcc76f9fd347b59'
+if(!$Beta -or @(Get-ChildItem "$src/scripts/ai230" -File).Count -ne 10){throw '0.8.5 beta only'}
+foreach($file in (Get-Content "$src/scripts/ai230/trust.json" -Raw|ConvertFrom-Json).files.psobject.Properties){ Assert-SourceHash ("scripts/ai230/"+$file.Name) $file.Value }
 $service=Get-Content "$src/scripts/ai213/trust.json" -Raw|ConvertFrom-Json
 if (@(Get-ChildItem "$src/scripts/ai213" -File).Count -ne 10){throw 'unexpected service files'}
 foreach($file in $service.files.psobject.Properties){ Assert-SourceHash ("scripts/ai213/"+$file.Name) $file.Value }
@@ -63,8 +67,8 @@ try{
  & $Dotnet @argList
  if($LASTEXITCODE){throw 'Release build failed'}
  $exe="$build/out/WOPLauncher.exe"
- if((Get-Item $exe).VersionInfo.FileVersion -ne '0.8.2.0'){throw 'Wrong version'}
- $expect=if($Beta){'0.8.2-beta'}else{'0.8.2'}
+ if((Get-Item $exe).VersionInfo.FileVersion -ne '0.8.5.0'){throw 'Wrong version'}
+ $expect=if($Beta){'0.8.5-beta'}else{'0.8.5'}
  if((Get-Item $exe).VersionInfo.ProductVersion -ne $expect){throw 'Wrong channel'}
  $page=Get-Content 'ui/generated.html' -Raw
  if($page -match 'data:image/(png|jpeg|avif|webp)|art-local|GC_ART_DIR'){throw 'Unexpected static game art'}

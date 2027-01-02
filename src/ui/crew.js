@@ -338,7 +338,7 @@ function crewClick(k) {
         esc(data.crew.current) +
         (data.crew.available.channel==='beta'?' 更新到测试版 v':' 更新到稳定版 v') +
         esc(data.crew.available.version) +
-        '。<br>地勤站将退出并自动重启。只替换启动器，游戏、模组和存档保持原样。<p role="status" aria-live="polite"></p></div>',
+        '。<br>'+(data.crew.available.channel==='stable' && usingR5()?'建议先到下载中心撤回陆战 AI 2.3.0，旧版可能无法管理它。<br>':'')+'地勤站将退出并自动重启。只替换启动器，游戏、模组和存档保持原样。<p role="status" aria-live="polite"></p></div>',
       btn('确认更新并重启', 'gc-install', 'btn red') + btn('返回', 'crew'),
     );
     const box = dlg.querySelector('.gc-confirm');

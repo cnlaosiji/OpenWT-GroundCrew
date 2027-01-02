@@ -1,6 +1,15 @@
-# OpenWT 地勤站 · 开发与构建
+# OpenWT 地勤站 0.8.5-beta · 开发与构建
+
+**Windows 构建前请先保护 PATH。** 在首次启动任何 .NET SDK 命令之前，在本次 PowerShell 7 进程内执行以下设置。每次构建复用同一个可写目录。让还原、编译和验证子进程继承这两个值和原有 PATH。若工具重建环境，请在实际执行端重新注入并检查。无需改写用户或系统 PATH，也无需设置全局环境变量。
+
+```powershell
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
+$env:DOTNET_CLI_HOME = Join-Path $env:LOCALAPPDATA 'OpenWT-GroundCrew-Build'
+```
 
 [返回首页](README.md) · [安装说明](INSTALL.md) · [补丁发行规范](PATCH-RELEASE.md)
+
+使用 -Beta 构建常规测试版。2.3.0 R5 使用独立的验签公钥和固定包摘要。构建不生成 AI 安装包或签名。
 
 ## 从源码包构建
 
@@ -10,7 +19,7 @@
 pwsh -NoProfile -File ./tools/Build-Release.ps1 -Beta
 ```
 
-0.8.2 的启动阶段和等待计时由 `src/OpenLaunch.cs` 与界面共同显示。免责声明位于启动器设置中。补丁工具为 0.7.2，内置综合补丁仍为 0.1.1。
+0.8.5 的启动阶段和等待计时由 `src/OpenLaunch.cs` 与界面共同显示。免责声明位于启动器设置中。补丁工具为 0.7.2，内置综合补丁仍为 0.1.1。
 
 主项目位于 `src/`，输出为 `beta/OpenWTLauncher.exe`。构建使用公开的信任锚，不需要私钥或游戏目录。签名清单由发行者另行提供。自行修改后的程序不会得到发行者签名。
 

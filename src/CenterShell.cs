@@ -8,6 +8,17 @@ sealed partial class Shell
         var hub = ctx.Center;
         ctx.Available();
         void Report(string s, int n) => Progress(s, n, !writing);
+        if(c.Action=="hubR5"){
+            Require(!waitingStart&&Fixes.Supported(ctx),"请选择 OpenWT 1.0.2，退出游戏后再试。");
+            if(folder==null){
+                var picker=new OpenFileDialog {Title="选择陆战 AI 2.3.0 R5 原包",Filter="离线测试包|*.zip"};
+                if(picker.ShowDialog(this)!=true)return null;
+                folder=picker.FileName;
+            }
+            Progress("核对离线签名、综合补丁和已有 AI");
+            try{return await LocalR5.Install(ctx,folder,Ask,()=>{writing=true;Progress("正在备份并安装陆战 AI");},token);}
+            finally{updates.Clear();hints.Clear();await hub.Diagnose(ctx);await Scan();}
+        }
         if ((c.Action=="hubBuiltinAi" || c.Action=="hubInstall" && c.Value==SignedIndex.Fire) &&
             await FinishAiRemoval(ctx,token,false) is string handled)return handled;
         if (c.Action=="hubBuiltinAi")
@@ -112,7 +123,7 @@ print(json.dumps(explain(doc,sys.argv[1]),ensure_ascii=False))
         {
             text.AppendLine("配套检查　" + pair.Str("message"));
             text.AppendLine("配套状态　" + pair.Str("state") + "　合成缓存　" + pair.Str("composition"));
-            text.AppendLine(pair.Flag("canRollback") ? "已核对回退记录" : "当前不能自动回退");
+            text.AppendLine(pair.Flag("canRollback") || CatalogCenter.HistoryUndo(pair) ? "已核对回退记录" : "当前不能自动回退");
         }
         if (ctx.Center.Pair?.Str("rollbackReason") is { Length: > 0 } reason && id == SignedIndex.Fire) text.AppendLine("回退限制　" + reason);
         if (row != null)

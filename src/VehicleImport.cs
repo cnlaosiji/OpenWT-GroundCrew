@@ -3,6 +3,40 @@ namespace Wop;
 
 sealed partial class OpenWt
 {
+    // No installation until all parts have been reviewed and the player submits the queue.
+    internal async Task<string> EnqueueMixed(string[] paths,DropPlan batch,Func<string,string,string[],Task<int>> ask,
+        Func<string[],Task<string?>> scope,Action<string> progress,CancellationToken ct)
+    {
+        var before=Queue.ToArray();
+        var committed=false;
+        try{
+            CheckBatch(batch.WrappedBatch.Length);
+            foreach(var path in batch.WrappedBatch){
+                ct.ThrowIfCancellationRequested();
+                using var pin=File.OpenRead(path);
+                var selected=await Task.Run(()=>DropPlan.Resolve([path]),ct);
+                Require(selected.WrappedVehicle||selected.Page=="ztz","载具包已变化，请重新选择。");
+                var start=Queue.Count;
+                if(await EnqueueVehicle(path,ask,ct)=="已取消")return "已取消整批添加，原队列不变。";
+                Require(Queue.Count==start+1&&Queue[^1].Str("liveKind")=="载具","载具预检未通过，未加入本批文件。");
+            }
+            var remaining=paths.Except(batch.WrappedBatch,CI).ToArray();
+            if(remaining.Length>0){
+                var plan=await Task.Run(()=>DropPlan.Resolve(remaining),ct);
+                Available();
+                Require(plan.Page is "live" or "queue" && plan.WrappedBatch.Length==0&&!plan.WrappedVehicle,"包类型已变化，请重新选择。");
+                if(plan.Page=="live"){
+                    if(!await EnqueueSights(remaining,scope,ct,plan,progress))return "已取消整批添加，原队列不变。";
+                }else await Enqueue(remaining,true);
+            }
+            ct.ThrowIfCancellationRequested();
+            Available();
+            committed=true;
+            return $"已添加 {Queue.Count-before.Length} 个模组，确认后再安装。";
+        }finally{
+            if(!committed){Queue.Clear();Queue.AddRange(before);TrimLive();}
+        }
+    }
     public async Task<string> EnqueueVehicle(string path, Func<string,string,string[],Task<int>> ask, CancellationToken ct)
     {
         Require(Fixes.Supported(this),"载具整理需要 OpenWT 1.0.2。");

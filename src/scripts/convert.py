@@ -71,7 +71,151 @@ def read_source(p):
          offset+size==pos and pos+22+comment==len(blob),"索引异常、条目过多或不支持分卷和 ZIP64")
     return blob,count
 
-def inventory(z,count):
+# SPDX-License-Identifier: GPL-3.0-only
+# Embed this function in the existing converter. It needs the converter's Reject, need, safe, text, ROOTS and SPECIAL.
+def wtx_data_members(z, files):
+    """Return guarded WT Live entries for an explicitly selected WTX schema 2 data package."""
+    problem = "该 WTX 包需要作者移植。仅支持无代码、无依赖、无补丁的单类客户端资源。"
+    manifests = [n for n in files if n.split("/")[-1].casefold() == "mod.json"]
+    need(len(manifests) == 1 and manifests[0].split("/")[-1] == "mod.json", "请提供只含一份标准 WTX 清单的 ZIP")
+    manifest = manifests[0]
+    prefix = manifest[:-len("mod.json")]
+    need(prefix.count("/") <= 6 and all(p.startswith(prefix) for p in files), "清单与资源须位于唯一共同根目录")
+    need(files[manifest].file_size <= 64 * 1024, "WTX 清单过大")
+    def obj(pairs):
+        values = {}
+        for k,v in pairs:
+            need(k not in values, "WTX 清单键重复")
+            values[k] = v
+        return values
+    def invalid(_):
+        raise Reject("WTX 清单存在非法常数")
+    doc = json.loads(z.read(files[manifest]).decode("utf-8-sig"), object_pairs_hook=obj, parse_constant=invalid)
+    need(type(doc) is dict and "apiVersion" not in doc and type(doc.get("schema")) is int and doc["schema"] == 2, problem)
+    empty_lists = {"dependencies","load_after","conflicts","replaces","overrides_id","permissions","engine_permissions",
+                   "patches","structured_patches","script_patches","localization","registry","system_slots"}
+    allowed = empty_lists | {"schema","id","name","version","description","author","execution","content_mode","files",
+                             "link_api","engine_targets","entrypoints","settings"}
+    need(set(doc) <= allowed and all(doc.get(k,[]) == [] for k in empty_lists), problem)
+    need(doc.get("entrypoints",{}) == {} and doc.get("settings",{}) in ({},[]), problem)
+    need(doc.get("execution","declarative") == "declarative" and doc.get("content_mode","cooperative") == "cooperative", problem)
+    need(doc.get("engine_targets",[]) in ([],["*"]) and doc.get("link_api",">=1.0.0-beta <2.0.0") in
+         (">=1.0.0 <2.0.0",">=1.0.0-beta <2.0.0",">=3.0.0 <4.0.0","^3.0","^3.0.0"), problem)
+    mid = doc.get("id")
+    need(isinstance(mid,str) and 1 <= len(mid) <= 96 and re.fullmatch(r"[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*",mid)
+         and not mid.startswith(("wop.","groundcrew.","core.")) and mid not in {"zbd100","m1agds"}, "WTX 标识无效或属于保留渠道")
+    need(isinstance(doc.get("version"),str) and re.fullmatch(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}",doc["version"]), "无法确认 WTX 版本")
+    need(isinstance(doc.get("name"),str) and doc["name"].isprintable() and 1 <= len(doc["name"].strip()) <= 120, "WTX 名称无效")
+    need(all(isinstance(doc.get(k,""),str) for k in ("description","author")), problem)
+    reserved = {"content.hq","hq_tex","pkg_cockpits","pkg_infantry_hq","uhq_vehicles","uhq_aircraft","uhq_environment",
+                "custom_units","vromfs","server","hooks","gamedata","offline","save","saves","scripts","wtx.mod.json",
+                "config.blk","profile.blk","settings.blk","release.json","fixes.json","config","win64","win32"}
+    blocked = re.compile(r"\.(?:dll|exe|pyd|pyc?|nut|das|js|bat|cmd|msi|ps1|vbs|scr|lua|jar|lnk|com|sig|zip|rar|7z|openwt|wop|wopidx|openwtidx|sh|hta|mjs|url|reg|vbe|jse|wsf|tpl)(?:\.|$)")
+    for entry in z.infolist():
+        for part in entry.orig_filename.rstrip("/").casefold().split("/"):
+            need(part not in reserved and not blocked.search(part), problem)
+    def checked(path):
+        parts = safe(path)
+        need(all(p.casefold() not in reserved | SPECIAL and not blocked.search(p.casefold()) for p in parts),problem)
+        return parts
+    # Map only distinct, exact ZIP members. Physical and virtual paths are both untrusted.
+    rows = doc.get("files",[])
+    need(type(rows) is list and len(rows) < len(files), "WTX 文件清单无效或缺少对应资源")
+    mapped = {}
+    for row in rows:
+        need(type(row) is dict and {"payload","target"} <= row.keys() <= {"payload","target","sha256","base_sha256"},problem)
+        need(row.get("base_sha256") in (None,"*"),"该资源要求特定版本的原文件，请由作者适配")
+        src,dst = row["payload"],row["target"]
+        need(type(src) is str and type(dst) is str,problem)
+        physical = checked(src)
+        target = checked(dst)
+        need(src not in mapped and prefix+src in files,"WTX 资源缺失、路径大小写不符或被重复分配")
+        need(len(target)>=3 and target[0]=="client" and target[1].casefold() in ROOTS,problem)
+        if physical[0]=="client":
+            need(src==dst,"不能重定向已有客户端路径")
+        else:
+            need((len(physical)==1 or physical[0] in {"payload","assets","data"}) and
+                 not any(p.casefold() in ROOTS or p.casefold() in {"client","docs","presets","tank_sight_presets","units","vehicles"} for p in physical),problem)
+            suffix = Path(src).suffix.casefold()
+            need(suffix==Path(dst).suffix.casefold() or
+                 (physical[0]=="payload" and re.fullmatch(r"[0-9]+\.bin",physical[-1]) and "sha256" in row),
+                 "WTX 资源与目标类型不匹配，编号二进制载荷必须带 SHA-256")
+        if "sha256" in row:
+            expected=row["sha256"]
+            need(type(expected) is str and re.fullmatch(r"[0-9a-fA-F]{64}",expected),"WTX 资源摘要格式异常")
+            with z.open(files[prefix+src]) as stream:
+                actual=hashlib.file_digest(stream,"sha256").hexdigest()
+            need(expected.lower()==actual,"WTX 资源 SHA-256 不符")
+        mapped[src]=dst
+    virtual = {}
+    result = {}
+    categories = set()
+    ignored = []
+    for name,entry in files.items():
+        if name == manifest:
+            continue
+        rel = name[len(prefix):]
+        parts = checked(rel)
+        docs = len(parts)>1 and parts[0].casefold()=="docs"
+        if rel.casefold() in ("readme","readme.md","readme.txt","license","license.txt","license.md","changelog.md","changelog.txt") or (
+                docs and rel.casefold().endswith((".md",".txt",".rst"))):
+            need(entry.file_size <= 256*1024,"WTX 说明文件过大")
+            note=z.read(entry)
+            need(not note.startswith((b"MZ",b"PK\x03\x04",b"\x7fELF",b"#!")),problem)
+            text(note)
+            ignored.append(name)
+            continue
+        if rel.casefold()=="icon.png" or (docs and rel.casefold().endswith((".png",".jpg",".jpeg"))):
+            need(entry.file_size <= 4*MIB,"WTX 说明图片过大")
+            image=z.read(entry)
+            if rel.casefold().endswith(".png"):
+                need(image.startswith(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR") and image.endswith(b"\0\0\0\0IEND\xaeB\x60\x82"),"WTX 说明图片格式不符")
+            else:
+                need(image.startswith(b"\xff\xd8\xff") and image.endswith(b"\xff\xd9"),"WTX 说明图片格式不符")
+            ignored.append(name)
+            continue
+        if rel in mapped:
+            parts=checked(mapped[rel])
+        need(len(parts)>=3 and parts[0]=="client",problem)
+        for i in range(1,len(parts)+1):
+            path="/".join(parts[:i])
+            key=path.casefold()
+            if key in virtual:
+                need(i<len(parts) and virtual[key]==path,"WTX 资源目标重名、目录冲突或大小写不一致")
+            else:
+                virtual[key]=path if i<len(parts) else None
+        kind = parts[1].casefold()
+        need(kind in ROOTS,problem)
+        categories.add(kind)
+        need(len(categories)==1 and not any(part.casefold() in ROOTS for part in parts[2:]),problem)
+        if kind == "sound":
+            need(len(parts)==4 and parts[2].casefold()=="mod" and parts[-1].lower().endswith(".bank"),problem)
+        elif kind=="userskins":
+            need(len(parts)>=4 and parts[-1].lower().endswith((".blk",".dds",".tga",".jpg")),problem)
+        else:
+            need(parts[-1].lower().endswith(".blk"),problem)
+        with z.open(entry) as stream:
+            header=stream.read(128)
+        leaf=parts[-1].lower()
+        if leaf.endswith(".bank"):
+            need(header[:4]==b"RIFF" and header[8:12]==b"FEV " and
+                 int.from_bytes(header[4:8],"little")+8==entry.file_size,"音效包头或长度异常")
+        if leaf.endswith(".dds"):
+            need(header[:8]==b"DDS |\0\0\0" and len(header)==128,"DDS 贴图头异常")
+        if leaf.endswith(".tga"):
+            need(len(header)>=18 and header[2] in (1,2,3,9,10,11) and header[16] in (8,15,16,24,32),"TGA 贴图头异常")
+        if leaf.endswith(".jpg"):
+            need(header.startswith(b"\xff\xd8\xff"),"JPG 贴图头异常")
+        result["/".join(parts[1:])] = entry
+    need(result and len(result)+len(ignored)+1 == len(files),problem)
+    meta=dict(sourceProtocol="wtx-schema2-client-data",sourceModId=mid,sourceVersion=doc["version"],
+              sourceManifest=manifest,sourceNotes=sorted(ignored))
+    if rows:
+        meta["sourceMappings"]=[dict(payload=r["payload"],target=r["target"],sha256Verified="sha256" in r) for r in rows]
+    return result,meta
+
+
+def inventory(z,count,wtx_data=False):
     need(len(z.infolist())==count,"索引条目数不符")
     total=0
     files={}
@@ -103,6 +247,8 @@ def inventory(z,count):
         else:
             need(i.file_size>0,"存在空文件")
             files["/".join(parts)]=i
+    if wtx_data:
+        return wtx_data_members(z,files)
     if any(p.split("/")[-1].lower() in SPECIAL or p.lower().endswith((".openwt",".wop",".openwtidx",".wopidx")) for p in files):
         raise Route("检测到原生清单或特殊包，请使用原导入流程")
     return files
@@ -491,7 +637,11 @@ def classify(files,z):
         else:
             items.append((parts,i))
     need(items,"没有可转换资源")
-    if all(p[0].lower() not in ROOTS for p,_ in items) and len({p[0] for p,_ in items})==1:
+    # Only remove common packaging, never a resource directory or a sibling payload.
+    for _ in range(8):
+        if any(len(p)<2 or p[0].casefold() in ROOTS for p,_ in items) or len({p[0] for p,_ in items})!=1:
+            break
+        need(items[0][0][0].casefold() not in SPECIAL,"外包装含特殊清单名")
         items=[(p[1:],i) for p,i in items]
     need(all(len(p)>=2 and p[0].lower() in ROOTS for p,_ in items),"未知目录、代码、裸文件或额外依赖")
     need(len({p[0].lower() for p,_ in items})==1,"请分开导入不同类型的资源")
@@ -531,17 +681,22 @@ def classify(files,z):
         need(re.search(r'\bmission_settings\s*\{',s),"没有任务声明")
     return kind,asset,dict(sorted(data.items())),sorted(ignored)
 
-def convert(source,out=None,scope="auto",catalog=None,override=None):
+def convert(source,out=None,scope="auto",catalog=None,override=None,wtx_data=False):
     need(".." not in Path(source).parts,"不接受上级目录引用")
     p=Path(os.path.abspath(source))
     meta={}
+    protocol={}
+    need(not wtx_data or p.suffix.casefold()==".zip","WTX 纯资源输入必须为 ZIP")
     if p.suffix.casefold()==".blk":
         kind,asset,ignored="sight","sights",[]
         blob,data,meta=loose_sight(p,scope,catalog,override)
     else:
         blob,count=read_source(p)
         with zipfile.ZipFile(io.BytesIO(blob)) as z:
-            files=inventory(z,count)
+            if wtx_data:
+                files,protocol=inventory(z,count,True)
+            else:
+                files=inventory(z,count)
             markers={s.casefold() for n in files for s in n.split("/")[:-1]} & ROOTS.keys()
             if "usersights" in markers or not markers and any(n.lower().endswith(".blk") for n in files):
                 need(not (markers-{"usersights"}),"请分开导入不同类型的资源")
@@ -559,6 +714,10 @@ def convert(source,out=None,scope="auto",catalog=None,override=None):
     report=dict(ok=True,status="preview",kind=kind,id=mid,sourceSha256=digest(blob),manifest=manifest,
                 files=[dict(path=k,size=len(v),sha256=digest(v)) for k,v in data.items()],ignored=ignored)
     report.update(meta)
+    if protocol:
+        report.update(protocol)
+        report["ignored"]+=protocol["sourceNotes"]
+        report.setdefault("warnings",[]).append("仅转换客户端资源，不继承 WTX 身份、版本与加载顺序。")
     if out is None:
         return report
     dest=Path(os.path.abspath(out))
@@ -589,6 +748,7 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--input",required=True)
     parser.add_argument("--out")
+    parser.add_argument("--wtx-data",action="store_true")
     parser.add_argument("--scope",default="auto")
     parser.add_argument("--default-scope")
     parser.add_argument("--override-scope")
@@ -597,7 +757,7 @@ if __name__=="__main__":
     try:
         need(args.default_scope is None or args.default_scope and args.scope in ('auto',args.default_scope),'两个默认范围不一致')
         need(args.override_scope is None or args.default_scope is None and args.scope=="auto","整包改范围与补齐默认范围不能同时使用")
-        response=convert(args.input,args.out,args.default_scope or args.scope,args.catalog,args.override_scope)
+        response=convert(args.input,args.out,args.default_scope or args.scope,args.catalog,args.override_scope,args.wtx_data)
         code=0
     except SightError as exc:
         code=2

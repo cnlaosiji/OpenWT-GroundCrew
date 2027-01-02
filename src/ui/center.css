@@ -320,3 +320,5 @@
 .fix-baseline summary { color:#efc38d; cursor:pointer }
 
 .visiting #toolbar h2::after{content:" · 刷新中";font-size:.64em;color:#b9ccdc}
+
+.local-r5{flex-wrap:wrap;border-color:#b58a51}.local-r5 .btn{padding:.3em .8em}.local-r5 strong{color:#ffd69d}
