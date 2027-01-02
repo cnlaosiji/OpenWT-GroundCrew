@@ -102,6 +102,10 @@ static class PairBridge
                 string expected = op is "status" or "prelaunch" ? ExistingPair.Validate(ctx).Str("version") : TrialAi.Version;
                 Require(result.Str("version")==expected && result.Str("buildId")==Standalone.Target,"AI 服务版本不匹配。");
                 if(op is "status" or "prelaunch" or "install") TrialAi.VerifyCurrent(ctx);
+                if(result.Flag("historyRollback") && op is "preview-rollback" or "rollback")
+                    Require(result.Str("baseline")=="clean" && !result.Flag("installed") && !result.Flag("paired") &&
+                            result.Str("operation")=="rollback" && result["changed"] is JsonArray {Count:>0} &&
+                            (op=="preview-rollback"?Sha(result.Str("token")):result.Str("result")=="applied"),"未能确认空库回退结果。");
                 if(op=="prelaunch") Require(AllowsLaunch(result),"陆战 AI 尚未就绪。");
             }
             if(op is "install" or "rollback" or "recover" && Fixes.Supported(ctx))await ctx.Fixes.Refresh(ctx,true);

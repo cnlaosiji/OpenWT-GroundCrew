@@ -2,17 +2,17 @@
 
 **OpenWT 地勤站是一款为 OpenWT 玩家制作的社区启动器。** 在首页调好画质、选好模组，就能直接启动游戏。想装新模组或综合补丁，把包拖进窗口就行。
 
-**[下载 Windows 版](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/download/v0.7.11/OpenWT-GroundCrew-0.7.11-win-x64.zip)**　·　[最新版本](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/latest)　·　[安装说明](INSTALL.md)　·　[反馈问题](https://github.com/cnlaosiji/OpenWT-GroundCrew/issues/new/choose)
+**[下载 Windows 版](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/download/v0.7.12/OpenWT-GroundCrew-0.7.12-win-x64.zip)**　·　[最新版本](https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/latest)　·　[安装说明](INSTALL.md)　·　[反馈问题](https://github.com/cnlaosiji/OpenWT-GroundCrew/issues/new/choose)
 
 **QQ 反馈群：`535533067`**　主要收集地勤站启动器和综合修复补丁的详细反馈与 Bug 报告。反馈时请尽量附上版本号、复现步骤和报错截图。
 
 ![地勤站启动首页，左侧切换模组和更新，右侧调整画质并启动游戏](docs/screenshots/home.png)
 
-## 0.7.11 更新了什么？
+## 0.7.12 更新了什么？
 
-**装好内置补丁后，在哪里看新版？** 打开「地勤站更新 → 启动时检查」后，首次用内置按钮安装综合补丁 0.1.1 并通过启动预检，地勤站会在后台检查一次新版。发现更新时，下载中心和补丁页会显示「可更新至 v0.1.8」。点「下载 v0.1.8 并校验」后才会下载，安装前仍需核对预览并确认。
+在部分 OpenWT 1.0.2 原包上，回退陆战 AI 2.1.3 时，原始文件与游戏读取结果可能因为一个默认设置看起来不同。地勤站现在能识别已核实的原包差异，无需手改配置。
 
-在下载中心和模组管理之间来回切换时，地勤站会复用近期未变化的列表，减少重复检查。刷新期间也可以切换页面。需要立即重新检查时，点「刷新状态」。
+如果上次回退失败，更新后请先在「下载中心」刷新状态。需要卸载 AI 时，重新选择「配套回退」，核对预览后再确认。[查看适用条件](INSTALL.md#原包上的陆战-ai-回退)
 
 ## 第一次使用
 

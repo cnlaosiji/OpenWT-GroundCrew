@@ -894,7 +894,81 @@ def recover(root):
     need(local_files(root)==old,'恢复校验失败')
     release(root,marker)
     return 'restored-before-'+rec['operation']
-def transaction(root,op,before,after,fault=None,notice=None):
+# SPDX-License-Identifier: GPL-3.0-only
+# The shipped 1.0.2 registry predates serialization of the SDK's default
+# compatMode. Only an exact restore of both files is eligible.
+STOCK_REG_SHA='80d43d55ce33a5d9d8bfca1bbaf945294f1e45a05cf11b5d4702167d8d8ef84a'
+STOCK_CFG_SHA='050492436b805f329583cb399d80122ee1e074a25a102fa6578ccf9e2a9d721f'
+STOCK_VIEW_SHA='e68aa5a7aadcc5d6b50c8748d4baa195cf70557458f7f3ab87566e9f9b14cdbb'
+
+def stock_return(root,mgr,target,*,submitted):
+    if target[REG] is None or target[PKG] is not None:return False
+    prior=strict_object(target[REG])
+    if prior.get('loaded'):return False
+    if 'compatMode' in prior:
+        if digest(target[CONFIG])==STOCK_CFG_SHA:
+            need(prior['compatMode'] is True,'原始登记的兼容选项不一致。')
+        return False
+    # Do not reinterpret previous builds, modified defaults, settings or
+    # other players' historical registries as a factory installation.
+    need(digest(target[REG])==STOCK_REG_SHA and digest(target[CONFIG])==STOCK_CFG_SHA
+         and target[RECEIPT] is None and classify(hashes(target))=='clean',
+         '无法核实安装前的空库登记，已停止回退。')
+    expected={**prior,'compatMode':True}
+    cfg=strict_object(target[CONFIG])
+    need(same_json(cfg,{'apiVersion':1,'enabled':{}}),'原始启用配置异常')
+    sources={} if submitted else {MOD:root/PKG}
+    need(mgr.sources_for(root)==sources,'模组文件已变化，请刷新后再试。')
+    def validate(preview):
+        doc,rows,_=preview
+        verify_preview(mgr,doc,rows)
+        need(not rows and same_json(doc,expected) and
+             sha(json.dumps(doc,sort_keys=True,ensure_ascii=False).encode())==STOCK_VIEW_SHA,
+             '原始空库与原生预检不一致，已停止回退。')
+    validate(mgr.preview(root,sources={},settings=cfg,isolated=True))
+    if submitted:
+        validate(mgr.preview(root))
+        need(mgr.sources_for(root)==sources and local_files(root)==target,'回退后文件或模组选择变化')
+    return True
+
+
+def factory_undo(root,mgr,before):
+    # Only the shipped empty library and an exact inactive 1.0.1 vehicle
+    # record. No approval for upgrades, settings, unknown history or overlays.
+    version,saved,installed=install_history(root,before)
+    need(version==VERSION and stock_return(root,mgr,saved,submitted=False) and
+         protected(root)[0]==16 and strict_object(read(root/(FIXSTORE+'installed.json')))['version']=='0.1.8',
+         '不是已核实的原包环境')
+    need(all(digest(before[k])==installed[k] for k in PATHS if k!=REG),'其他安装文件或设置已变化')
+    cfg=mgr.loader.config(root)
+    need(encoded(cfg)==before[CONFIG] and same_json(cfg,{'apiVersion':1,'enabled':{OWNER:True}}),'开关变化')
+    doc,rows,_=mgr.preview(root)
+    verify_preview(mgr,doc,rows)
+    need(len(rows)==1 and rows[0]['id']==OWNER and rows[0]['source']==MOD and rows[0]['enabled'] is True
+         and doc['loaded']==[OWNER] and not doc['conflicts'],'原生选择已变化')
+    baseline,checks,_=mgr.preview(root,sources={MOD:root/PKG},settings=cfg,isolated=True)
+    verify_preview(mgr,baseline,checks)
+    need(sha(encoded(baseline))==installed[REG],'无法重演配套安装前的登记')
+    missing=doc['missingResources']
+    extra=missing.keys()-baseline['missingResources'].keys()
+    need(len(extra)==1,'卸载历史不匹配')
+    rid,=extra
+    row=missing[rid]
+    need(sha(encoded(row))=='b9e4e3f0c423fa0f20869210be6cc17fb76eb0392a28704d764782706b9487df'
+         and independent_resource(mgr,row['owner'],rid,row) and row['nativeId'] not in doc['units']
+         and rid not in doc['resources'] and not doc['reverse'].get(rid) and not doc.get('missingOptional',{}).get(rid)
+         and not any(rid in v.get('required',[]) or rid in v.get('optional',[]) for v in doc['resources'].values()),
+         '卸载记录不符或仍有引用')
+    need(encoded({**doc,'missingResources':{k:v for k,v in missing.items() if k!=rid}})==encoded(baseline),
+         '当前登记有额外变化')
+    if encoded(doc)!=before[REG]:
+        old=strict_object(before[REG])
+        need(len(old['report'])==len(doc['report'])+1 and old['report'][-1]['id']==row['owner']
+             and inert_report(root,before,doc,mgr),'登记变化不属于已核实的卸载')
+    need(local_files(root)==before and mgr.sources_for(root)=={MOD:root/PKG},'预检期间文件变化')
+    return saved
+
+def transaction(root,op,before,after,fault=None,notice=None,history=False):
     # On Windows an atomic rename publishes a complete flushed marker and
     # fails if another process has already acquired the destination lock.
     # The same marker blocks OpenWT launch and native mod actions after a power loss.
@@ -922,6 +996,9 @@ def transaction(root,op,before,after,fault=None,notice=None):
         verify_mode(root)
         need(local_files(root)==before,'上锁后文件变化')
         protected(root)
+        if history:
+            import mod_manager as mgr
+            need(op=='rollback' and factory_undo(root,mgr,before)==after,'回退前模组变化')
         for n in LIVE:
             if after[n]==before[n]:continue
             need(read(root/n)==before[n],'写入时文件变化 '+n)
@@ -938,7 +1015,8 @@ def transaction(root,op,before,after,fault=None,notice=None):
             load_install(root,after)
         else:
             import mod_manager as mgr
-            if after[REG] is not None:check_current(root,mgr,after)
+            if after[REG] is not None and not (op=='rollback' and stock_return(root,mgr,after,submitted=True)):
+                check_current(root,mgr,after)
         need(notice_hash(root)==notice,'提示模组在提交期间发生变化')
         release(root,marker)
     except BaseException:
@@ -958,11 +1036,18 @@ def action(root,folder,op,token=None,fault=None):
             return dict(result=recover(root))
         need(not os.path.lexists(root/LOCK),'更新进行中或配套事务待恢复')
         notice=notice_hash(root)
+        history=False
         if op in ('preview-rollback','rollback'):
             before=local_files(root)
-            after=load_install(root,before)
             import mod_manager as mgr
-            check_current(root,mgr,before)
+            try:after=load_install(root,before)
+            except (OtherSelection,ConfigForm) as old:
+                try:after=factory_undo(root,mgr,before)
+                except (ValueError,KeyError,TypeError,IndexError):raise old
+                history=True
+            else:
+                check_current(root,mgr,before)
+                stock_return(root,mgr,after,submitted=False)
             kind=classify(hashes(after))
             opName='rollback'
             enabled=None if not after[PKG] else (OWNER in json.loads(after[REG] or b'{}').get('loaded',[]))
@@ -976,11 +1061,14 @@ def action(root,folder,op,token=None,fault=None):
                     installed=bool(after[PKG]),paired=opName=='install' or kind in PAIRED,
                     canRollback=opName=='install' or kind in PAIRED,
                     enabled=enabled,changed=[n for n in PATHS if before[n]!=after[n]],token=plan_id)
+        if history:
+            report.update(historyRollback=True,token=sha(encoded(['factoryUndo',plan_id])))
+            plan_id=report['token']
         if op.startswith('pre'):return report
         need(token==plan_id,'预检过期，请重新预检')
         if before==after:return dict(report,result='unchanged')
         host(root)
-        report['backup']=STORE+'/'+transaction(root,opName,before,after,fault,notice)
+        report['backup']=STORE+'/'+transaction(root,opName,before,after,fault,notice,history)
         report['result']='applied'
         return report
 class PairError(ValueError):
@@ -1281,6 +1369,10 @@ def inspect_status(root):
                         out['launchProof']=reason
                         out['selectionVerified']=True
                 except Exception as e:out['rollbackReason']=str(e)[:300]
+            if kind=='paired' and not out['canRollback'] and out.get('selectionVerified') and len(rows)==1:
+                try:factory_undo(root,mgr,raw)
+                except (ValueError,KeyError,TypeError,IndexError):pass
+                else:out.update(historyRollback=True,launchProof='factoryUndo',rollbackReason='')
             if kind=='clean':
                 if ours:return finish(out,'unsupported_install','检测到其他路径的同名模组。',error=True,installed=True)
                 return finish(out,'not_installed','未安装火控模组。',active=False)

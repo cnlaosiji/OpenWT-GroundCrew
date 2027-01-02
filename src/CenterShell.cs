@@ -110,7 +110,7 @@ print(json.dumps(explain(doc,sys.argv[1]),ensure_ascii=False))
         {
             text.AppendLine("配套检查　" + pair.Str("message"));
             text.AppendLine("配套状态　" + pair.Str("state") + "　合成缓存　" + pair.Str("composition"));
-            text.AppendLine(pair.Flag("canRollback") ? "已核对回退记录" : "当前不能自动回退");
+            text.AppendLine(pair.Flag("canRollback") || CatalogCenter.HistoryUndo(pair) ? "已核对回退记录" : "当前不能自动回退");
         }
         if (ctx.Center.Pair?.Str("rollbackReason") is { Length: > 0 } reason && id == SignedIndex.Fire) text.AppendLine("回退限制　" + reason);
         if (row != null)

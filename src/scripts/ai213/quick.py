@@ -17,7 +17,7 @@ def _dispatch():
     manifest=json.loads(load('trust.json'))
     files=manifest['files']
     payload={k:v for k,v in files.items() if k not in ('pair.py','quick.py')}
-    if set(files)!=set(payload)|{'pair.py','quick.py'} or hashof(json.dumps(payload,sort_keys=True).encode())!='4dbcb34505bc2699705bc404b8819460b4390e63cc18ff8661d4789d268a84ba':
+    if set(files)!=set(payload)|{'pair.py','quick.py'} or hashof(json.dumps(payload,sort_keys=True).encode())!='1dd5ab3a6f146255b95723bde166ec151a2351e7888b43e54c070afca40d71f5':
         raise ValueError('工具信任清单不匹配')
     if any(p.name not in files and p.suffix.lower() in ('.py','.pyc','.pyd') for p in here.iterdir()):
         raise ValueError('受信工具目录有额外脚本')
