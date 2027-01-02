@@ -2,9 +2,9 @@
   "schema": 1,
   "product": "OpenWT-GroundCrew",
   "channel": "beta",
-  "version": "0.8.2",
-  "url": "https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/download/beta-v0.8.2/OpenWTLauncher.exe",
-  "size": 4703016,
-  "sha256": "a69cd0f05f6bffccbd3065b13faa9ea9706de9d1b611f9a91c13918910ff79e2",
-  "notes": "地勤站 0.8.2 测试版 · 陆战 AI 与模组环境修复\n\n原生启动器卸掉陆战 AI 后仍进不了游戏？退出游戏和原生启动器，打开地勤站设置，点「尝试修复环境」。启动失败页面也有入口。\n\n检查只读。请先看预览，再决定是否确认修复。程序会先备份，按实际情况重建模组登记，或恢复综合补丁 0.1.8 对应的核心文件。若预览提示会移出陆战 AI 2.1.3，修复后想继续用 AI 时请重新安装。\n\n核验不通过时会保留文件并给出原因。请保留备份，不要手动清空 Mod 或 work 目录。此次只更新启动器。"
+  "version": "0.8.5",
+  "url": "https://github.com/cnlaosiji/OpenWT-GroundCrew/releases/download/beta-v0.8.5/OpenWTLauncher.exe",
+  "size": 5415720,
+  "sha256": "adbe6d4dc1688ee7fd844a99d7eca6b07c67b8335a26dda7e18d24987de84aae",
+  "notes": "地勤站 0.8.5 测试版 · 模组兼容与启动选择\n\n从 0.8.2 更新后，可识别更多多层 ZIP 和部分 WTX 纯资源包。改进陆战 AI 与原生载具、瞄具和隐藏低清提示混用时的检查。\n\n遇到兼容提示，可以先看影响再决定是否本次继续启动。缺少依赖的项目仍不生效，文件和配套校验仍须通过。\n\n已装陆战 AI 2.3.0 R5 的可选回原游戏目录继续使用。新装或从 2.1.3 升级需要另备原包，并先装综合补丁 0.1.8。本次只更新地勤站。换回不兼容的旧版前，先在下载中心撤回测试 AI。回退启动器不会恢复模组或存档。"
 }
